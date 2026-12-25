@@ -1,3 +1,4 @@
+import type { Grammar } from '../dialects/dialect';
 import type { Column, Constraint, Identifier, SqlWords, TextRange } from '../schema/types';
 import { takeReferences } from './constraintReader';
 import { takeIdentifier, toSqlWords } from './names';
@@ -19,11 +20,8 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
     const name = takeIdentifier(cursor, naming);
     if (!name) return undefined;
 
-    const isClauseWord = (token: Token) => token.kind === 'word' && grammar.columnClauseWords.has(token.value);
-    // The first word is always the type: `CHARACTER` starts a type here and a clause further on.
-    const isTypeMissing = cursor.isAtEnd || (isClauseWord(cursor.peek()!) && !cursor.isWord('CHARACTER'));
-    const typeTokens = isTypeMissing ? [] : [cursor.next()!, ...cursor.takeUntil(isClauseWord)];
-    const clauses = readClauses(cursor, name, source, isClauseWord);
+    const typeTokens = takeColumnType(cursor, grammar);
+    const clauses = readClauses(cursor, name, source, startsClause(grammar));
 
     const type = grammar.canonicalType(toSqlWords(typeTokens, naming));
     const { isNotNull, default: defaultTokens, generated, attributes } = clauses;
@@ -32,6 +30,7 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
         ...name,
         type,
         typeSql: textIn(source, rangeOf(typeTokens)),
+        typeRange: typeTokens.length > 0 ? rangeOf(typeTokens) : undefined,
         isNullable: !isNotNull && !grammar.impliesNotNull({ type, generated, attributes }),
         default: defaultTokens && !isDefaultNull ? toSqlWords(defaultTokens, naming) : undefined,
         defaultSql: defaultTokens && !isDefaultNull ? textIn(source, rangeOf(defaultTokens)) : undefined,
@@ -44,6 +43,16 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
         range,
     };
     return { column, constraints: clauses.constraints };
+}
+
+const startsClause = (grammar: Grammar) => (token: Token) => token.kind === 'word' && grammar.columnClauseWords.has(token.value);
+
+/** Takes the type that follows the name of a column. Empty when what follows is already something else. */
+export function takeColumnType(cursor: TokenCursor, grammar: Grammar): Token[] {
+    const isClauseWord = startsClause(grammar);
+    // The first word is always the type: `CHARACTER` starts a type here and a clause further on.
+    const isTypeMissing = cursor.isAtEnd || (isClauseWord(cursor.peek()!) && !cursor.isWord('CHARACTER'));
+    return isTypeMissing ? [] : [cursor.next()!, ...cursor.takeUntil(isClauseWord)];
 }
 
 interface Clauses {

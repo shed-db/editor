@@ -1,0 +1,51 @@
+import type { Vocabulary } from '../dialect';
+
+export const vocabulary: Vocabulary = {
+    commonTypes: [
+        { sql: 'NUMBER(19)', meaning: 'whole number, good for an id' },
+        { sql: 'NUMBER(10, 2)', meaning: 'exact decimals, for money' },
+        { sql: 'NUMBER', meaning: 'any number' },
+        { sql: 'VARCHAR2(255)', meaning: 'text up to a length' },
+        { sql: 'CLOB', meaning: 'text of any length' },
+        { sql: 'DATE', meaning: 'date and time, to the second' },
+        { sql: 'TIMESTAMP', meaning: 'date and time' },
+        { sql: 'TIMESTAMP WITH TIME ZONE', meaning: 'date and time, with time zone' },
+        { sql: 'CHAR(1)', meaning: 'text of a fixed length' },
+        { sql: 'RAW(16)', meaning: 'bytes up to a length' },
+    ],
+    otherTypes: [
+        { sql: 'NVARCHAR2(255)', meaning: 'text up to a length, in any language' },
+        { sql: 'NCHAR(1)', meaning: 'text of a fixed length, in any language' },
+        { sql: 'NCLOB', meaning: 'text of any length, in any language' },
+        { sql: 'BLOB', meaning: 'binary data' },
+        { sql: 'FLOAT', meaning: 'decimals' },
+        { sql: 'BINARY_FLOAT', meaning: 'decimals, about 7 digits' },
+        { sql: 'BINARY_DOUBLE', meaning: 'decimals, about 15 digits' },
+        { sql: 'INTERVAL DAY TO SECOND', meaning: 'length of time' },
+        { sql: 'INTERVAL YEAR TO MONTH', meaning: 'length of time in months' },
+        { sql: 'TIMESTAMP WITH LOCAL TIME ZONE', meaning: 'date and time, shown in the zone of who reads it' },
+        { sql: 'JSON', meaning: 'JSON, from Oracle 21' },
+        { sql: 'BOOLEAN', meaning: 'true or false, from Oracle 23' },
+    ],
+    columnClauses: [
+        { sql: 'DEFAULT', meaning: 'the value when none is given' },
+        { sql: 'NOT NULL', meaning: 'must have a value' },
+        { sql: 'PRIMARY KEY', meaning: 'identifies the row' },
+        { sql: 'UNIQUE', meaning: 'no two rows have the same' },
+        { sql: 'REFERENCES', meaning: 'points at a row of a table' },
+        { sql: 'CHECK ()', meaning: 'a rule for the value' },
+        { sql: 'GENERATED ALWAYS AS IDENTITY', meaning: 'counts by itself' },
+        { sql: 'GENERATED ALWAYS AS ()', meaning: 'worked out from other columns' },
+    ],
+    tableItems: [
+        { sql: 'PRIMARY KEY ()', meaning: 'identifies the row' },
+        { sql: 'FOREIGN KEY ()', meaning: 'points at a row of a table' },
+        { sql: 'UNIQUE ()', meaning: 'no two rows have the same' },
+        { sql: 'CHECK ()', meaning: 'a rule for the row' },
+        { sql: 'CONSTRAINT', meaning: 'gives a key or a check a name' },
+    ],
+    referenceActions: [
+        { sql: 'ON DELETE CASCADE', meaning: 'deletes these rows too' },
+        { sql: 'ON DELETE SET NULL', meaning: 'empties the column' },
+    ],
+};

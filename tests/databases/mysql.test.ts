@@ -1,7 +1,7 @@
 import { createConnection, type Connection } from 'mysql2/promise';
 import { afterAll, beforeAll, beforeEach, describe } from 'vitest';
 import { MYSQL_SHOP } from '../samples';
-import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
+import { testOffers, testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 /** The tests make this database, empty it before every case, and drop it at the end. They touch no other. */
 const DATABASE = 'shed_editor_test';
@@ -108,4 +108,5 @@ describe.skipIf(!process.env.SHED_TEST_MYSQL_URL)('drafted migrations on MySQL',
     });
 
     testScenarios('mysql', SCENARIOS, SNAPSHOT, () => database);
+    testOffers('mysql', () => database);
 });

@@ -3,7 +3,7 @@ import { getDialect } from '../../src/domain/dialects';
 import { splitStatements } from '../../src/domain/reading/statementSplitter';
 import { MSSQL_SHOP } from '../samples';
 import { connectLocalDb, type LocalDb } from './support/localDb';
-import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
+import { testOffers, testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 /** The tests make this database, empty it before every case, and drop it at the end. They touch no other. */
 const DATABASE = 'shed_editor_test';
@@ -126,4 +126,5 @@ describe.skipIf(!instance)('drafted migrations on SQL Server', () => {
     });
 
     testScenarios('mssql', SCENARIOS, SNAPSHOT, () => database);
+    testOffers('mssql', () => database);
 });

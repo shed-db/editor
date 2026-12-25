@@ -10,8 +10,11 @@ import { useMigrationDraft, type SavedMigration } from '../hooks/useMigrationDra
 import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
 import { DiagramPanel, type DiagramPanelHandle } from './diagram/DiagramPanel';
 import { MigrationPanel } from './migration/MigrationPanel';
+import { addColumnButton } from './sql/addColumnButton';
+import { createTextReader } from './sql/schemaReading';
 import { SchemaStatusBar } from './sql/SchemaStatusBar';
 import { SqlTextEditor, type SqlTextEditorHandle } from './sql/SqlTextEditor';
+import { suggestionList } from './sql/suggestionList';
 import { SplitPane } from './ui/SplitPane';
 import { Tabs, type Tab } from './ui/Tabs';
 
@@ -61,6 +64,10 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
     const [tab, setTab] = useState<TabId>('schema');
     const [cursor, setCursor] = useState(0);
     const sqlEditor = useRef<SqlTextEditorHandle>(null);
+    const helpers = useMemo(() => {
+        const readText = createTextReader(dialect);
+        return [suggestionList(dialect, readText), addColumnButton(readText)];
+    }, [dialect]);
 
     const { schemaSql, layout, schema, isUnfinished, isRead } = document;
     const { renames } = migration;
@@ -132,6 +139,7 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
                                     onChange={document.changeSql}
                                     onCursorMove={setCursor}
                                     problems={document.problems}
+                                    helpers={helpers}
                                 />
                             </div>
                             <SchemaStatusBar schema={schema} problems={document.problems} isUnfinished={isUnfinished} onShowProblem={(problem) => reveal(problem.range)} />

@@ -1,12 +1,13 @@
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
-import { EditorState } from '@codemirror/state';
+import { EditorState, type Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
 import type { DialectId } from '../../domain/dialects';
 import type { SchemaEdit } from '../../domain/editing/schemaEdit';
 import type { Problem, TextRange } from '../../domain/schema/types';
-import { sqlAppearance, sqlLanguage } from './codeMirrorSetup';
+import { sqlAppearance, sqlIndent, sqlLanguage } from './codeMirrorSetup';
+import { applyEdit } from './schemaReading';
 
 export interface SqlTextEditorHandle {
     /** Changes the text as one step that can be undone, and selects what was added. */
@@ -27,12 +28,15 @@ interface SqlTextEditorProps {
     problems?: readonly Problem[];
     /** Shows a long line on several, instead of scrolling sideways. */
     wrapsLines?: boolean;
+    /** What helps the user write. It has to stay the same value: another one makes the editor anew. */
+    helpers?: Extension;
 }
 
 const NO_PROBLEMS: readonly Problem[] = [];
+const NO_HELPERS: Extension = [];
 
 /** CodeMirror as a React component. It holds the text itself; `value` replaces it only when that comes from elsewhere. */
-export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursorMove, problems = NO_PROBLEMS, wrapsLines = false }: SqlTextEditorProps) {
+export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursorMove, problems = NO_PROBLEMS, wrapsLines = false, helpers = NO_HELPERS }: SqlTextEditorProps) {
     const host = useRef<HTMLDivElement>(null);
     const view = useRef<EditorView>(null);
     const handlers = useRef({ onChange, onCursorMove });
@@ -45,8 +49,10 @@ export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursor
             state: EditorState.create({
                 doc: view.current?.state.doc ?? initialValue.current,
                 extensions: [
+                    helpers,
                     basicSetup,
                     sqlLanguage(dialectId),
+                    sqlIndent,
                     sqlAppearance,
                     lintGutter(),
                     wrapsLines ? EditorView.lineWrapping : [],
@@ -60,7 +66,7 @@ export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursor
         });
         view.current = editor;
         return () => editor.destroy();
-    }, [dialectId, label, wrapsLines]);
+    }, [dialectId, label, wrapsLines, helpers]);
 
     useEffect(() => {
         const editor = view.current!;
@@ -77,11 +83,7 @@ export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursor
     }, [problems]);
 
     useImperativeHandle(ref, () => ({
-        apply: ({ edits, select }) => {
-            const editor = view.current!;
-            editor.dispatch({ changes: edits, selection: { anchor: select.start, head: select.end }, scrollIntoView: true, userEvent: 'input' });
-            editor.focus();
-        },
+        apply: (edit) => applyEdit(view.current!, edit),
         replace: (text) => {
             const editor = view.current!;
             editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, userEvent: 'input' });

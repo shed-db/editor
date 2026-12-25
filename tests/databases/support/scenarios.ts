@@ -7,6 +7,7 @@ import { getDialect, type DialectId } from '../../../src/domain/dialects';
 import { draftMigration } from '../../../src/domain/migration/migrationDraft';
 import { hasOpenTodo } from '../../../src/domain/migration/migrationScript';
 import { readSchema } from '../../../src/domain/reading/schemaReader';
+import { listOffers } from '../../support/offers';
 
 /** A change to a schema. Every one is run on a real database: up from `before`, and back down again. */
 export interface Scenario {
@@ -128,4 +129,9 @@ export function testScenarios(dialectId: DialectId, scenarios: readonly Scenario
             expect(await snapshotOf(sql)).toEqual(expected);
         });
     });
+}
+
+/** Checks that the database takes everything the editor offers while the user types. */
+export function testOffers(dialectId: DialectId, getDatabase: () => TestDatabase): void {
+    it.each(listOffers(getDialect(dialectId)))('takes what the editor offers: $name', ({ script }) => getDatabase().run(script));
 }

@@ -34,6 +34,8 @@ export type WrittenIn = 'column' | 'table' | 'statement';
 export interface Column extends Identifier {
     type: SqlWords;
     typeSql: string;
+    /** Where the type is written. Undefined for a column without one. */
+    typeRange?: TextRange;
     isNullable: boolean;
     default?: SqlWords;
     defaultSql?: string;

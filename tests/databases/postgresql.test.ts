@@ -1,7 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe } from 'vitest';
 import { POSTGRESQL_SHOP } from '../samples';
-import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
+import { testOffers, testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 const USERS = 'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL);';
 
@@ -132,4 +132,5 @@ describe('drafted migrations on PostgreSQL', () => {
     afterAll(() => server.close());
 
     testScenarios('postgresql', SCENARIOS, SNAPSHOT, () => database);
+    testOffers('postgresql', () => database);
 });

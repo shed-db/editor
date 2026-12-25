@@ -19,8 +19,29 @@ export interface Dialect {
     needsRebuild(change: SchemaChange): boolean;
     /** The first column of a table that is added from the diagram. */
     newIdColumn: string;
+    vocabulary: Vocabulary;
     /** Missing for a database Shed can write SQL for, but not connect to. */
     catalog?: DatabaseCatalog;
+}
+
+/** What can be written, to offer it while the user types. It is no rule: what is not here is read all the same. */
+export interface Vocabulary {
+    /** The types most columns have, the most used first. */
+    commonTypes: readonly Hint[];
+    otherTypes: readonly Hint[];
+    /** What can be said about a column after its type. */
+    columnClauses: readonly Hint[];
+    /** What can stand between the columns of a table: its keys and checks. */
+    tableItems: readonly Hint[];
+    /** What can follow the table and column of a REFERENCES. */
+    referenceActions: readonly Hint[];
+}
+
+export interface Hint {
+    /** What is written. In an empty pair of parentheses goes what the user writes next. */
+    sql: string;
+    /** What it is for, in a few words. */
+    meaning: string;
 }
 
 export type DialectId = 'postgresql' | 'mysql' | 'sqlite' | 'mssql' | 'oracle';

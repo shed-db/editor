@@ -5,6 +5,7 @@ import { lexicalRules } from './lexicalRules';
 import { migrationWriter } from './migrationWriter';
 import { naming } from './naming';
 import { needsRebuild } from './needsRebuild';
+import { vocabulary } from './vocabulary';
 
 export const sqlite: Dialect = {
     id: 'sqlite',
@@ -16,5 +17,6 @@ export const sqlite: Dialect = {
     migrationWriter,
     needsRebuild,
     newIdColumn: 'id INTEGER PRIMARY KEY AUTOINCREMENT',
+    vocabulary,
     catalog,
 };

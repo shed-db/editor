@@ -46,7 +46,22 @@ export function readCreateTable(statement: Statement, source: ReadSource): ReadT
     };
     const problems: Problem[] = body.isClosed ? [] : [{ severity: 'error', message: `The definition of ${name.sql} has a parenthesis that is not closed.`, range: rangeOf(statement.tokens.slice(0, 3)) }];
     for (const item of splitAtCommas(body.inner)) problems.push(...addTableItem(table, item, source, 'table'));
+    problems.push(...looseCommas(body.inner).map(({ start, end }): Problem => ({ severity: 'error', message: 'There is nothing between this comma and the next one, or the end of the table.', range: { start, end } })));
     return { table, problems };
+}
+
+/** The commas that are not between two items. Every database refuses them. */
+function looseCommas(body: readonly Token[]): Token[] {
+    const commas: Token[] = [];
+    let depth = 0;
+    body.forEach((token, index) => {
+        if (token.kind !== 'symbol') return;
+        if (token.value === '(') depth++;
+        if (token.value === ')') depth--;
+        const next = body[index + 1];
+        if (token.value === ',' && depth === 0 && (next === undefined || (next.kind === 'symbol' && next.value === ','))) commas.push(token);
+    });
+    return commas;
 }
 
 /** Reads one item of a table definition into the table: a column, a constraint or an index. What it does not know is kept as it is. */

@@ -8,6 +8,13 @@ everything done on the diagram, other than moving tables, is a change to the tex
 - The migration is a draft. You can edit all of it, and Shed never replaces a script you have edited by itself.
 - Where the SQL cannot say what happened (was it renamed, or removed and added?), the editor asks.
 
+While you write, it helps with what comes next:
+
+- **Another column**: the `+` at the end of a column, on the line of the cursor and the one under the mouse, or `Ctrl+Enter`.
+- **Types**: a list opens after the name of a column, and when you select a type that is there. The types you made yourself are in it.
+- **Tables and columns**: after `REFERENCES`, in keys, checks and indexes, and in `ALTER TABLE` and `INSERT INTO`.
+- **What fits there**: `NOT NULL`, `DEFAULT`, `ON DELETE CASCADE` and the like, each with what it does. `Tab` or `Enter` takes one, `Ctrl+Space` opens the list.
+
 It knows PostgreSQL, MySQL, SQLite, SQL Server and Oracle. It does not log in, save or sync: the app around it does.
 
 ## Run it
@@ -16,7 +23,7 @@ It knows PostgreSQL, MySQL, SQLite, SQL Server and Oracle. It does not log in, s
 |---|---|
 | `npm run dev` | The playground, on http://localhost:3100: the editor with a sample, saved in the browser |
 | `npm run check` | Types and unit tests |
-| `npm run test:databases` | Runs drafted migrations on real databases, up and down. PostgreSQL (PGlite) and SQLite need nothing. MySQL runs when `SHED_TEST_MYSQL_URL` is set, for example `mysql://root@127.0.0.1:3306`, and SQL Server when `SHED_TEST_LOCALDB` names a LocalDB instance, for example `MSSQLLocalDB`; the tests make a database `shed_editor_test` there and drop it. Oracle has no such test yet: only the text of its migrations is checked, by the unit tests |
+| `npm run test:databases` | Runs drafted migrations on real databases, up and down, and everything the editor suggests. PostgreSQL (PGlite) and SQLite need nothing. MySQL runs when `SHED_TEST_MYSQL_URL` is set, for example `mysql://root@127.0.0.1:3306`, and SQL Server when `SHED_TEST_LOCALDB` names a LocalDB instance, for example `MSSQLLocalDB`; the tests make a database `shed_editor_test` there and drop it. Oracle has no such test yet: only the text of its migrations is checked, by the unit tests |
 
 ## Where things are
 
@@ -41,7 +48,8 @@ Inside `src/domain/`, in the order the SQL goes through it:
 | `reading/` | What does this SQL say? Text → words → statements → a `Schema` |
 | `schema/` | What is a `Schema`? The types, and questions about one |
 | `diagram/` | What is drawn, and where does it stand? |
-| `editing/` | What does a change on the diagram add to the SQL? |
+| `editing/` | What does a change on the diagram, or the button in the text, add to the SQL? |
+| `suggestions/` | Where in the SQL is the cursor, and what can come there? |
 | `comparison/` | What changed between two schemas? |
 | `migration/` | Which statements make those changes, and in which order? |
 | `database/` | How does a script become what a database has, or the other way round? What can the rows lose? |
@@ -70,7 +78,7 @@ The app needs Tailwind 4 with `@source` pointing at `shed-editor/src`, the theme
 `layout` holds what SQL cannot say: where the tables stand, groups and notes. Store it next to the SQL.
 
 Also for an app: `SchemaDiagram` (the diagram alone, only to look at, with an image to download), `SqlScriptEditor` (the text editor alone, for other
-scripts), `RenameQuestions`, and the `ref` of `SchemaEditor`, with which something else, such as an AI, reads the SQL and puts other SQL in its place
+scripts; it suggests the `tables` it is given), `RenameQuestions`, and the `ref` of `SchemaEditor`, with which something else, such as an AI, reads the SQL and puts other SQL in its place
 as one step the user can undo.
 
 ## Use it with a database
@@ -94,7 +102,7 @@ const followed = tools.follow(schemaSql, inDatabase, { answers, leftOut });   //
 ## Add a database
 
 1. A folder in `src/domain/dialects/` with the files the others have, and a line in `dialects/index.ts`. The types say what is missing.
-2. Its language in `components/sql/codeMirrorSetup.ts`.
+2. Its language in `components/sql/codeMirrorSetup.ts`. What the editor suggests for it is in its `vocabulary.ts`.
 3. A test like `tests/databases/sqlite.test.ts`: a list of changes, and a query that says what is in the database. Whether a migration is right is for the real database to say.
 
 ## What it does not do yet

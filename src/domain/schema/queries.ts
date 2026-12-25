@@ -5,7 +5,7 @@ import type { Column, Constraint, QualifiedName, Schema, Table } from './types';
 /** The name as people say it, with its schema unless that is the default one. */
 export const displayName = ({ schemaName, name }: QualifiedName): string => (schemaName ? `${schemaName}.${name}` : name);
 
-export const findTable = (schema: Schema, key: string): Table | undefined => schema.tables.find((table) => table.name.key === key);
+export const findTable = (schema: Pick<Schema, 'tables'>, key: string): Table | undefined => schema.tables.find((table) => table.name.key === key);
 
 export const findColumn = (table: Table, key: string): Column | undefined => table.columns.find((column) => column.key === key);
 

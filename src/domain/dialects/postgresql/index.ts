@@ -4,6 +4,7 @@ import { grammar } from './grammar';
 import { lexicalRules } from './lexicalRules';
 import { migrationWriter } from './migrationWriter';
 import { naming } from './naming';
+import { vocabulary } from './vocabulary';
 
 export const postgresql: Dialect = {
     id: 'postgresql',
@@ -15,5 +16,6 @@ export const postgresql: Dialect = {
     migrationWriter,
     needsRebuild: () => false,
     newIdColumn: 'id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY',
+    vocabulary,
     catalog,
 };

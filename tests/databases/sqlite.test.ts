@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { beforeEach, describe } from 'vitest';
 import { SQLITE_SHOP } from '../samples';
-import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
+import { testOffers, testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 const SCENARIOS: Scenario[] = [
     { name: 'the whole sample from nothing', before: '', after: SQLITE_SHOP },
@@ -86,4 +86,5 @@ describe('drafted migrations on SQLite', () => {
 
     beforeEach(() => database.reset());
     testScenarios('sqlite', SCENARIOS, SNAPSHOT, () => database);
+    testOffers('sqlite', () => database);
 });

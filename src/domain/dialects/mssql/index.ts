@@ -6,6 +6,7 @@ import { lexicalRules } from './lexicalRules';
 import { migrationWriter } from './migrationWriter';
 import { naming } from './naming';
 import { needsRebuild } from './needsRebuild';
+import { vocabulary } from './vocabulary';
 
 export const mssql: Dialect = {
     id: 'mssql',
@@ -17,5 +18,6 @@ export const mssql: Dialect = {
     migrationWriter,
     needsRebuild,
     newIdColumn: 'id bigint IDENTITY(1,1) PRIMARY KEY',
+    vocabulary,
     catalog,
 };

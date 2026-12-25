@@ -56,7 +56,9 @@ export function insertTableItem(sql: string, table: Table, item: string, place: 
     }
     if (restOfLine.trimStart().startsWith(',')) {
         const at = lineEnd + 1 + indent.length;
-        return { edits: [{ from: lineEnd, to: lineEnd, insert: `\n${indent}${item},` }], select: { start: at, end: at + item.length } };
+        // The comma was written already, for something that had yet to come.
+        const isLast = sql.slice(lineEnd, table.bodyRange.end).trim() === '';
+        return { edits: [{ from: lineEnd, to: lineEnd, insert: `\n${indent}${item}${isLast ? '' : ','}` }], select: { start: at, end: at + item.length } };
     }
     const at = lineEnd + 2 + indent.length;
     return {

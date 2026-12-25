@@ -4,6 +4,7 @@ import { grammar } from './grammar';
 import { lexicalRules } from './lexicalRules';
 import { migrationWriter } from './migrationWriter';
 import { naming } from './naming';
+import { vocabulary } from './vocabulary';
 
 export const oracle: Dialect = {
     id: 'oracle',
@@ -15,4 +16,5 @@ export const oracle: Dialect = {
     migrationWriter,
     needsRebuild: () => false,
     newIdColumn: 'id NUMBER(19) GENERATED ALWAYS AS IDENTITY PRIMARY KEY',
+    vocabulary,
 };
