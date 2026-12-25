@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react';
 import { flushSync } from 'react-dom';
 import { getDialect, type DialectId } from '../domain/dialects';
 import { addColumn, addForeignKey, addTable } from '../domain/editing/diagramEdits';
 import type { SchemaEdit } from '../domain/editing/schemaEdit';
 import { readSchema } from '../domain/reading/schemaReader';
 import type { TextRange } from '../domain/schema/types';
-import type { Rename } from '../domain/comparison/confirmedRenames';
+import type { Rename } from '../domain/comparison/renames';
 import { useMigrationDraft, type SavedMigration } from '../hooks/useMigrationDraft';
 import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
 import { DiagramPanel, type DiagramPanelHandle } from './diagram/DiagramPanel';
@@ -28,8 +28,18 @@ export interface SchemaEditorChange {
     };
 }
 
+export interface SchemaEditorHandle {
+    /** What is in the editor at this moment. */
+    getDocument(): SchemaDocument;
+    /** Puts another schema in the place of the one that is there, as one step the user can undo. `renames` says what kept its rows under another name. */
+    replaceSql(schemaSql: string, renames: readonly Rename[]): void;
+}
+
 export interface SchemaEditorProps {
+    ref?: Ref<SchemaEditorHandle>;
     dialect: DialectId;
+    /** What the schema is called, for the image that can be saved of its diagram. */
+    name: string;
     /** What the editor starts with. Give the editor another `key` to open another schema. */
     initialDocument: SchemaDocument;
     /** The schema as it was last saved: what the migration starts from. Empty for a new one. */
@@ -42,7 +52,7 @@ export interface SchemaEditorProps {
 type TabId = 'schema' | 'up' | 'down';
 
 /** The schema editor: the SQL on the left, the diagram drawn from it on the right, and the migration it leads to. */
-export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql, savedMigration, onChange }: SchemaEditorProps) {
+export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, baselineSql, savedMigration, onChange }: SchemaEditorProps) {
     const dialect = getDialect(dialectId);
     const diagram = useRef<DiagramPanelHandle>(null);
     const getViewCenter = useCallback(() => diagram.current?.getViewCenter(), []);
@@ -82,6 +92,18 @@ export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql,
             return true;
         },
         [dialect, showSchemaSql]
+    );
+    const { acceptRenames } = migration;
+    useImperativeHandle(
+        ref,
+        () => ({
+            getDocument: () => ({ schemaSql: latestSql.current, layout }),
+            replaceSql: (sql, known) => {
+                acceptRenames(known);
+                showSchemaSql().replace(sql);
+            },
+        }),
+        [acceptRenames, layout, showSchemaSql]
     );
     const addColumnTo = useCallback((tableId: string, definition: string) => change((sql, current) => addColumn(sql, current, tableId, definition, dialect)), [change, dialect]);
 
@@ -126,10 +148,11 @@ export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql,
                         ref={diagram}
                         schema={schema}
                         layout={layout}
+                        imageName={name}
                         activeTableId={activeTableId}
                         reveal={reveal}
                         addColumn={addColumnTo}
-                        onMove={document.moveTables}
+                        changeLayout={document.changeLayout}
                         onArrange={document.arrange}
                         onAddTable={() => change((sql, current) => addTable(sql, current, dialect))}
                         onAddForeignKey={(foreignKey) => change((sql, current) => addForeignKey(sql, current, foreignKey, dialect))}

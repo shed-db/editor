@@ -1,7 +1,8 @@
 import type { LexicalRules } from '../dialect';
 
 export const lexicalRules: LexicalRules = {
-    nameQuote: '"',
+    nameQuotes: { '"': '"' },
+    hasCustomQuotes: false,
     stringQuotes: ["'"],
     hasHashComments: false,
     dashCommentNeedsSpace: false,
@@ -9,4 +10,5 @@ export const lexicalRules: LexicalRules = {
     hasDollarQuotes: true,
     backslashEscapes: 'afterE',
     hasDelimiterCommand: false,
+    routinesNeedBatchLine: false,
 };

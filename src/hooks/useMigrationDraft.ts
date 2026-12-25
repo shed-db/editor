@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
-import { answersFor, type Rename } from '../domain/comparison/confirmedRenames';
-import type { RenameAnswer, RenameAnswers, RenameQuestion } from '../domain/comparison/renames';
+import { answersFor, isSameRename } from '../domain/comparison/confirmedRenames';
+import type { Rename, RenameAnswer, RenameAnswers, RenameQuestion } from '../domain/comparison/renames';
 import type { Dialect } from '../domain/dialects';
 import { draftMigration } from '../domain/migration/migrationDraft';
 import { hasOpenTodo } from '../domain/migration/migrationScript';
@@ -34,6 +34,8 @@ export interface MigrationDraftState {
     renames: Rename[];
     scripts: Record<Direction, MigrationScriptState>;
     answer(questionId: string, answer: RenameAnswer): void;
+    /** Takes over what whoever wrote the new SQL says was renamed, so that it is not asked. */
+    acceptRenames(renames: readonly Rename[]): void;
     edit(direction: Direction, sql: string): void;
     /** Gives up the user's version for the draft. */
     useDraft(direction: Direction): void;
@@ -50,6 +52,7 @@ interface EditedScript {
 interface UserInput {
     baselineSql: string;
     answers: RenameAnswers;
+    known: readonly Rename[];
     edited: Partial<Record<Direction, EditedScript>>;
 }
 
@@ -58,18 +61,20 @@ interface UserInput {
  * theirs: a new draft never replaces it by itself. A saved script that is not what Shed would draft counts as edited.
  */
 export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema: Schema, saved?: SavedMigration): MigrationDraftState {
-    const [input, setInput] = useState<UserInput>(() => (saved ? inputOf(saved, baselineSql, schema, dialect) : { baselineSql, answers: {}, edited: {} }));
+    const [input, setInput] = useState<UserInput>(() => (saved ? inputOf(saved, baselineSql, schema, dialect) : noInput(baselineSql)));
     // Answers and edits are about one migration, so they go when the next one starts.
-    if (input.baselineSql !== baselineSql) setInput({ baselineSql, answers: {}, edited: {} });
+    if (input.baselineSql !== baselineSql) setInput(noInput(baselineSql));
 
     const baseline = useMemo(() => readSchema(baselineSql, dialect), [baselineSql, dialect]);
-    const draft = useMemo(() => draftMigration(baseline, schema, input.answers, dialect), [baseline, schema, input.answers, dialect]);
+    const draft = useMemo(() => draftMigration(baseline, schema, input.answers, dialect, input.known), [baseline, schema, input.answers, dialect, input.known]);
     const drafts = useMemo(() => ({ up: draft.up.sql, down: draft.down.sql }), [draft]);
 
     const setEdited = useCallback(
         (direction: Direction, edited: EditedScript | undefined) => setInput((previous) => ({ ...previous, edited: { ...previous.edited, [direction]: edited } })),
         []
     );
+
+    const acceptRenames = useCallback((known: readonly Rename[]) => setInput((previous) => ({ ...previous, known: [...previous.known, ...known] })), []);
 
     const scriptOf = (direction: Direction): MigrationScriptState => {
         const edited = input.edited[direction];
@@ -88,6 +93,7 @@ export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema:
         renames: draft.renames,
         scripts: { up: scriptOf('up'), down: scriptOf('down') },
         answer: (questionId, answer) => setInput((previous) => ({ ...previous, answers: { ...previous.answers, [questionId]: answer } })),
+        acceptRenames,
         edit: (direction, sql) => {
             if (sql === drafts[direction]) setEdited(direction, undefined);
             else setEdited(direction, { sql, basedOn: input.edited[direction]?.basedOn ?? drafts[direction] });
@@ -97,11 +103,16 @@ export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema:
     };
 }
 
+const noInput = (baselineSql: string): UserInput => ({ baselineSql, answers: {}, known: [], edited: {} });
+
 /** What the user must have said and written for this migration to be saved. */
 function inputOf({ upSql, downSql, renames }: SavedMigration, baselineSql: string, schema: Schema, dialect: Dialect): UserInput {
     const baseline = readSchema(baselineSql, dialect);
     const answers = answersFor(renames, baseline, schema);
-    const { up, down } = draftMigration(baseline, schema, answers, dialect);
+    // Who wrote the new SQL may have named a rename that Shed would not have asked about.
+    const asked = draftMigration(baseline, schema, answers, dialect).renames;
+    const known = renames.filter((rename) => !asked.some((other) => isSameRename(other, rename)));
+    const { up, down } = draftMigration(baseline, schema, answers, dialect, known);
     const editedFrom = (draftSql: string, sql: string): EditedScript | undefined => (sql === draftSql ? undefined : { sql, basedOn: draftSql });
-    return { baselineSql, answers, edited: { up: editedFrom(up.sql, upSql), down: editedFrom(down.sql, downSql) } };
+    return { baselineSql, answers, known, edited: { up: editedFrom(up.sql, upSql), down: editedFrom(down.sql, downSql) } };
 }

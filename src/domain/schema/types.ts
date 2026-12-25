@@ -37,6 +37,8 @@ export interface Column extends Identifier {
     isNullable: boolean;
     default?: SqlWords;
     defaultSql?: string;
+    /** The name of the default, where a default is a constraint of its own. */
+    defaultName?: Identifier;
     /** `GENERATED ...`: a computed column or an identity. */
     generated?: SqlWords;
     /** Everything else the column carries: a collation, a comment, AUTO_INCREMENT. */
@@ -89,7 +91,9 @@ export interface Index {
     definition: SqlWords;
     /** The statement or the table item, as written. */
     definitionSql: string;
-    writtenIn: Exclude<WrittenIn, 'column'>;
+    writtenIn: WrittenIn;
+    /** Key of the column it is written on, when `writtenIn` is `column`. */
+    onColumn?: string;
     range: TextRange;
 }
 
@@ -111,6 +115,8 @@ export interface Table {
     optionsSql: string;
     createSql: string;
     range: TextRange;
+    /** The name in CREATE TABLE. */
+    nameRange: TextRange;
     /** Between the parentheses. */
     bodyRange: TextRange;
 }
@@ -124,7 +130,8 @@ export interface SchemaObject {
     nameSql: string;
     /** The table a trigger or a policy is on. */
     onTableSql?: string;
-    /** Written as CREATE OR REPLACE, so running it again changes it. */
+    onTableKey?: string;
+    /** Written as CREATE OR REPLACE or OR ALTER, so running it again changes it. */
     isReplaceable: boolean;
     isBeforeTables: boolean;
     words: SqlWords;

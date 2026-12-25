@@ -24,7 +24,9 @@ export function readCreateTable(statement: Statement, source: ReadSource): ReadT
     cursor.takeWords('UNLOGGED');
     if (!cursor.takeWords('TABLE')) return undefined;
     cursor.takeWords('IF', 'NOT', 'EXISTS');
+    const nameStart = cursor.peek()?.start ?? statement.end;
     const name = takeQualifiedName(cursor, naming);
+    const nameRange = { start: nameStart, end: cursor.peek(-1)!.end };
     const body = cursor.takeParentheses();
     if (!name || !body || cursor.isWord('AS', 'SELECT')) return undefined;
 
@@ -38,6 +40,7 @@ export function readCreateTable(statement: Statement, source: ReadSource): ReadT
         options: grammar.canonicalTableOptions(toSqlWords(optionTokens, naming)),
         optionsSql: textIn(source, rangeOf(optionTokens)),
         createSql: statement.sql,
+        nameRange,
         range: { start: statement.start, end: statement.end },
         bodyRange: body.range,
     };
@@ -59,7 +62,8 @@ export function addTableItem(table: Table, item: readonly Token[], source: ReadS
             }
             table.columns.push(read.column);
             table.constraints.push(...read.constraints);
-            return read.column.typeSql === '' ? [{ severity: 'error', message: `Column ${read.column.sql} has no type.`, range }] : [];
+            const isTypeMissing = read.column.typeSql === '' && !read.column.generated && source.dialect.grammar.columnsNeedType;
+            return isTypeMissing ? [{ severity: 'error', message: `Column ${read.column.sql} has no type.`, range }] : [];
         }
     } else {
         const constraint = readTableConstraint(item, source, writtenIn);

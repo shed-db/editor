@@ -1,7 +1,7 @@
-import { confirmedRenames, type Rename } from '../comparison/confirmedRenames';
+import { confirmedRenames } from '../comparison/confirmedRenames';
 import { compareSchemas } from '../comparison/schemaComparison';
 import { invertMatch, matchSchemas, type SchemaMatch } from '../comparison/schemaMatch';
-import type { RenameAnswers, RenameQuestion } from '../comparison/renames';
+import type { Rename, RenameAnswers, RenameQuestion } from '../comparison/renames';
 import type { ChangeKind, ChangeOf, SchemaChange } from '../comparison/changes';
 import type { Dialect } from '../dialects/dialect';
 import type { Schema } from '../schema/types';
@@ -22,14 +22,19 @@ export interface DraftedScript {
     sql: string;
 }
 
-/** Drafts the migration from one version of a schema to the next, and the one back. */
-export function draftMigration(before: Schema, after: Schema, answers: RenameAnswers, dialect: Dialect): MigrationDraft {
-    const { match, questions } = matchSchemas(before, after, answers);
+/** Drafts the migration from one version of a schema to the next, and the one back. What is `known` to be renamed is no question. */
+export function draftMigration(before: Schema, after: Schema, answers: RenameAnswers, dialect: Dialect, known: readonly Rename[] = []): MigrationDraft {
+    const { match, questions } = matchSchemas(before, after, answers, known);
     return { questions, renames: confirmedRenames(match), up: draftScript(match, dialect), down: draftScript(invertMatch(match), dialect) };
 }
 
 function draftScript(match: SchemaMatch, dialect: Dialect): DraftedScript {
-    const steps = sortSteps(compareSchemas(match, dialect).flatMap((change) => writeChange(change, dialect)));
+    return writeChanges(compareSchemas(match, dialect), dialect);
+}
+
+/** Writes changes as statements, in the order they have to run in. */
+export function writeChanges(changes: readonly SchemaChange[], dialect: Dialect): DraftedScript {
+    const steps = sortSteps(changes.flatMap((change) => writeChange(change, dialect)));
     return { steps, sql: composeScript(steps) };
 }
 

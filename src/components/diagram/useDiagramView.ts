@@ -1,11 +1,11 @@
 import type { ReactFlowInstance } from '@xyflow/react';
 import { useCallback, useRef } from 'react';
 import { TABLE_WIDTH, tableHeight } from '../../domain/diagram/tableSize';
-import type { DiagramTable, Position } from '../../domain/diagram/types';
+import type { Box, DiagramTable, Position } from '../../domain/diagram/types';
+import type { DiagramNode } from './diagramNodes';
 import type { RelationLineType } from './RelationLine';
-import type { TableNodeType } from './TableNode';
 
-type Flow = ReactFlowInstance<TableNodeType, RelationLineType>;
+type Flow = ReactFlowInstance<DiagramNode, RelationLineType>;
 
 const MOVE_DURATION_MS = 300;
 
@@ -35,5 +35,10 @@ export function useDiagramView() {
         void flow.current.setCenter(x + TABLE_WIDTH / 2, y + tableHeight(table) / 2, { zoom: flow.current.getZoom(), duration: MOVE_DURATION_MS });
     }, []);
 
-    return { container, keepFlow, getCenter, show };
+    /** The part of the diagram that has something in it. */
+    const getBounds = useCallback((): Box => flow.current!.getNodesBounds(flow.current!.getNodes()), []);
+
+    return { container, keepFlow, getCenter, getBounds, show };
 }
+
+export type DiagramView = ReturnType<typeof useDiagramView>;

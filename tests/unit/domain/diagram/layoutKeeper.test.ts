@@ -1,18 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { arrangeTables, findFreePosition, middleOf } from '../../../../src/domain/diagram/autoLayout';
+import { arrangeTables, findFreePosition, middleOf, sizeOf } from '../../../../src/domain/diagram/autoLayout';
 import { buildDiagram } from '../../../../src/domain/diagram/diagramBuilder';
 import { keepLayout } from '../../../../src/domain/diagram/layoutKeeper';
+import { addGroup, addNote, moveTables, removeGroup } from '../../../../src/domain/diagram/layoutEdits';
 import { TABLE_WIDTH, tableHeight } from '../../../../src/domain/diagram/tableSize';
+import { EMPTY_LAYOUT, type Box, type TablePositions } from '../../../../src/domain/diagram/types';
 import { getDialect } from '../../../../src/domain/dialects';
 import { readSchema } from '../../../../src/domain/reading/schemaReader';
 import { POSTGRESQL_SHOP } from '../../../samples';
 
+const at = (tables: TablePositions) => ({ ...EMPTY_LAYOUT, tables });
 const read = (sql: string) => readSchema(sql, getDialect('postgresql'));
 
 describe('layout', () => {
     it('puts a table to the right of the ones it refers to, and none on top of another', () => {
         const diagram = buildDiagram(read(POSTGRESQL_SHOP));
-        const layout = arrangeTables(diagram);
+        const layout = arrangeTables(diagram, []);
         for (const { from, to } of diagram.relations) expect(layout[from.tableId].x).toBeGreaterThan(layout[to.tableId].x);
         for (const a of diagram.tables) {
             for (const b of diagram.tables.filter((other) => other !== a)) {
@@ -23,14 +26,14 @@ describe('layout', () => {
     });
 
     it('arranges tables that refer to each other in a circle', () => {
-        const layout = arrangeTables(buildDiagram(read('CREATE TABLE a (id int PRIMARY KEY, b_id int); CREATE TABLE b (id int PRIMARY KEY REFERENCES a); ALTER TABLE a ADD FOREIGN KEY (b_id) REFERENCES b;')));
+        const layout = arrangeTables(buildDiagram(read('CREATE TABLE a (id int PRIMARY KEY, b_id int); CREATE TABLE b (id int PRIMARY KEY REFERENCES a); ALTER TABLE a ADD FOREIGN KEY (b_id) REFERENCES b;')), []);
         expect(Object.keys(layout).sort()).toEqual(['a', 'b']);
     });
 
     it('leaves a table where it is while its name is typed over, and gives a new one a free place', () => {
         const before = read('CREATE TABLE users (id int, email text);');
         const after = read('CREATE TABLE peopl (id int, email text); CREATE TABLE pets (tag int);');
-        const layout = keepLayout({ users: { x: 700, y: 50 } }, before, after);
+        const layout = keepLayout(at({ users: { x: 700, y: 50 } }), before, after).tables;
         expect(layout.peopl).toEqual({ x: 700, y: 50 });
         expect(layout.pets).not.toEqual(layout.peopl);
         expect(Object.keys(layout).sort()).toEqual(['peopl', 'pets']);
@@ -39,7 +42,7 @@ describe('layout', () => {
     it('puts a new table in the middle of the view, or as close to it as there is room', () => {
         const [before, after] = [read('CREATE TABLE a (id int);'), read('CREATE TABLE a (id int); CREATE TABLE b (id int);')];
         const height = tableHeight(buildDiagram(before).tables[0]);
-        const newPlace = (center: { x: number; y: number }) => keepLayout({ a: { x: 0, y: 0 } }, before, after, center);
+        const newPlace = (center: { x: number; y: number }) => keepLayout(at({ a: { x: 0, y: 0 } }), before, after, center).tables;
 
         expect(newPlace({ x: 3000, y: -2000 })).toEqual({ a: { x: 0, y: 0 }, b: { x: 3000 - TABLE_WIDTH / 2, y: -2000 - height / 2 } });
         // The middle of the view is on the lower half of `a`, so just under it is closest.
@@ -48,24 +51,62 @@ describe('layout', () => {
 
     it('puts the first tables of an empty schema in the middle of the view', () => {
         const schema = read('CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE b (a_id int REFERENCES a);');
-        const layout = keepLayout({}, read(''), schema, { x: 1000, y: 500 });
-        expect(middleOf(buildDiagram(schema).tables.map((table) => ({ table, position: layout[table.id] })))).toEqual({ x: 1000, y: 500 });
+        const layout = keepLayout(EMPTY_LAYOUT, read(''), schema, { x: 1000, y: 500 }).tables;
+        expect(middleOf(buildDiagram(schema).tables.map((table) => ({ ...layout[table.id], ...sizeOf(table) })))).toEqual({ x: 1000, y: 500 });
     });
 
     it('finds a free place among many tables quickly, and never on top of one', () => {
         const { tables } = buildDiagram(read(Array.from({ length: 300 }, (_, i) => `CREATE TABLE t${i} (id int, a int);`).join('\n')));
-        const [center, placed] = [{ x: 0, y: 0 }, [] as { table: (typeof tables)[number]; position: { x: number; y: number } }[]];
+        const [center, placed] = [{ x: 0, y: 0 }, [] as Box[]];
         const start = performance.now();
-        for (const table of tables) placed.push({ table, position: findFreePosition(table, placed, center) });
+        for (const table of tables) placed.push({ ...sizeOf(table), ...findFreePosition(sizeOf(table), placed, center) });
         expect(performance.now() - start).toBeLessThan(3000);
-        const isOverlapping = placed.some((a, i) => placed.slice(i + 1).some((b) => Math.abs(a.position.x - b.position.x) < TABLE_WIDTH && Math.abs(a.position.y - b.position.y) < tableHeight(a.table)));
+        const isOverlapping = placed.some((a, i) => placed.slice(i + 1).some((b) => Math.abs(a.x - b.x) < TABLE_WIDTH && Math.abs(a.y - b.y) < a.height));
         expect(isOverlapping).toBe(false);
     });
 
     it('moves the tables under one that grew down, and leaves the others alone', () => {
         const others = 'CREATE TABLE b (id int); CREATE TABLE c (id int); CREATE TABLE beside (id int);';
         const layout = { a: { x: 0, y: 0 }, b: { x: 20, y: 110 }, c: { x: 0, y: 220 }, beside: { x: 400, y: 110 } };
-        const grown = keepLayout(layout, read(`CREATE TABLE a (id int); ${others}`), read(`CREATE TABLE a (id int, x int, y int); ${others}`));
+        const grown = keepLayout(at(layout), read(`CREATE TABLE a (id int); ${others}`), read(`CREATE TABLE a (id int, x int, y int); ${others}`)).tables;
         expect(grown).toEqual({ a: { x: 0, y: 0 }, b: { x: 20, y: 190 }, c: { x: 0, y: 324 }, beside: { x: 400, y: 110 } });
+    });
+});
+
+describe('groups and notes', () => {
+    const SHOP = read('CREATE TABLE a (id int); CREATE TABLE b (id int); CREATE TABLE c (id int);');
+    const diagram = buildDiagram(SHOP);
+    const layout = addGroup(['a', 'b'])(at({ a: { x: 0, y: 0 }, b: { x: 0, y: 200 }, c: { x: 900, y: 0 } }));
+    const tablesOf = ({ groups }: typeof layout) => groups.map(({ tableIds }) => tableIds);
+
+    it('puts a table in the group whose frame it is dropped in, and takes it out when it leaves', () => {
+        const joined = moveTables({ c: { x: 10, y: 90 } }, diagram)(layout);
+        expect(tablesOf(joined)).toEqual([['a', 'b', 'c']]);
+        expect(tablesOf(moveTables({ c: { x: 900, y: 0 } }, diagram)(joined))).toEqual([['a', 'b']]);
+    });
+
+    it('keeps a group together when all of it moves, and forgets one that is empty', () => {
+        expect(tablesOf(moveTables({ a: { x: 5000, y: 0 }, b: { x: 5000, y: 200 } }, diagram)(layout))).toEqual([['a', 'b']]);
+        expect(tablesOf(addGroup(['a', 'b', 'c'])(layout))).toEqual([['a', 'b', 'c']]);
+        expect(tablesOf(removeGroup('1')(layout))).toEqual([]);
+    });
+
+    it('follows a table that gets another name, and lets one go that is removed', () => {
+        const after = read('CREATE TABLE a (id int); CREATE TABLE bee (id int);');
+        expect(tablesOf(keepLayout(layout, SHOP, after))).toEqual([['a', 'bee']]);
+        expect(tablesOf(keepLayout(layout, SHOP, read('CREATE TABLE a (id int);')))).toEqual([['a']]);
+    });
+
+    it('arranges the tables of a group next to each other, with no other table in the frame', () => {
+        const sql = 'CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE b (id int PRIMARY KEY REFERENCES a); CREATE TABLE c (id int REFERENCES b); CREATE TABLE d (id int REFERENCES a);';
+        const drawn = buildDiagram(read(sql));
+        const tables = arrangeTables(drawn, [{ id: '1', title: '', color: 'blue', tableIds: ['a', 'c'] }]);
+        const again = moveTables({ b: tables.b, d: tables.d }, drawn)({ ...at(tables), groups: [{ id: '1', title: '', color: 'blue', tableIds: ['a', 'c'] }] });
+        expect(tablesOf(again)).toEqual([['a', 'c']]);
+    });
+
+    it('gives each note its own id', () => {
+        const [first, second] = addNote({ x: 0, y: 0 })(addNote({ x: 0, y: 0 })(layout)).notes;
+        expect(first.id).not.toBe(second.id);
     });
 });

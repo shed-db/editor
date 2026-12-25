@@ -1,11 +1,10 @@
 import { Plus } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { TABLE_FOOTER_HEIGHT } from '../../domain/diagram/tableSize';
-import { useDiagramActions } from './DiagramActions';
+import type { DiagramActions } from './DiagramActions';
 
 /** The last row of a table: a button that turns into a line to write a column on, the way it is written in SQL. */
-export function AddColumnForm({ tableId }: { tableId: string }) {
-    const { addColumn } = useDiagramActions();
+export function AddColumnForm({ tableId, addColumn }: { tableId: string } & Pick<DiagramActions, 'addColumn'>) {
     const [definition, setDefinition] = useState<string>();
     const [isRefused, setIsRefused] = useState(false);
 

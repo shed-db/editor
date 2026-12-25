@@ -1,11 +1,7 @@
 import { PGlite } from '@electric-sql/pglite';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { getDialect } from '../../src/domain/dialects';
-import { draftMigration } from '../../src/domain/migration/migrationDraft';
-import { hasOpenTodo } from '../../src/domain/migration/migrationScript';
-import { readSchema } from '../../src/domain/reading/schemaReader';
+import { afterAll, beforeAll, beforeEach, describe } from 'vitest';
 import { POSTGRESQL_SHOP } from '../samples';
-import type { Scenario } from './scenarios';
+import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 const USERS = 'CREATE TABLE users (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, email text NOT NULL);';
 
@@ -84,6 +80,21 @@ const SCENARIOS: Scenario[] = [
             CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.n := 5; RETURN NEW; END; $$; CREATE TRIGGER g BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();`,
     },
     {
+        name: 'what PostgreSQL writes down in its own words',
+        before: 'CREATE TABLE names (id int PRIMARY KEY, name text);',
+        after: `CREATE TABLE names (id int PRIMARY KEY, name text);
+            CREATE TABLE t (id serial PRIMARY KEY, a int CHECK (a BETWEEN 1 AND 5 OR a IN (8, 9)), b varchar(9) DEFAULT 'q' CHECK (b LIKE 'q%' AND lower(b) <> 'z'), c numeric DEFAULT -1.50, d jsonb DEFAULT '{}'::jsonb, e text COLLATE "C");
+            CREATE INDEX t_ab ON t USING btree (a DESC, lower(b)) WHERE a > 3 AND b IS NOT NULL;
+            CREATE VIEW v AS SELECT t.a, n.name AS label FROM t INNER JOIN names n ON n.id = t.a WHERE t.a > 1 ORDER BY n.name ASC;
+            CREATE FUNCTION add_up(a int, b integer DEFAULT 2) RETURNS int AS $$ SELECT a + b $$ LANGUAGE sql IMMUTABLE;
+            CREATE TABLE filled (id int) WITH (fillfactor = 70);
+            CREATE SEQUENCE s START WITH 5;
+            CREATE DOMAIN positive AS int CHECK (VALUE > 0);
+            ALTER TABLE t ENABLE ROW LEVEL SECURITY;
+            CREATE POLICY own ON t FOR SELECT USING (a = 1);`,
+        isDownOpen: true,
+    },
+    {
         name: 'another schema and quoted names',
         before: '',
         after: 'CREATE SCHEMA billing; CREATE TABLE billing."Invoices" (id int PRIMARY KEY, "Order" int); CREATE INDEX "By order" ON billing."Invoices" ("Order");',
@@ -106,43 +117,19 @@ const SNAPSHOT = `
     ORDER BY 1, 2, 3`;
 
 describe('drafted migrations on PostgreSQL', () => {
-    const dialect = getDialect('postgresql');
-    let database: PGlite;
+    let server: PGlite;
+    const database: TestDatabase = {
+        reset: async () => void (await server.exec('DROP SCHEMA IF EXISTS billing CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;')),
+        run: async (sql) => void (await server.exec(sql)),
+        query: async (sql) => (await server.query(sql)).rows,
+        queryValues: async (sql) => (await server.query<unknown[]>(sql, [], { rowMode: 'array' })).rows,
+    };
 
     beforeAll(async () => {
-        database = await PGlite.create();
+        server = await PGlite.create();
     });
-    beforeEach(() => reset());
-    afterAll(() => database.close());
+    beforeEach(() => database.reset());
+    afterAll(() => server.close());
 
-    async function reset() {
-        await database.exec('DROP SCHEMA IF EXISTS billing CASCADE; DROP SCHEMA public CASCADE; CREATE SCHEMA public;');
-    }
-
-    async function snapshot(): Promise<unknown[]> {
-        return (await database.query(SNAPSHOT)).rows;
-    }
-
-    async function snapshotOf(sql: string): Promise<unknown[]> {
-        await reset();
-        await database.exec(sql);
-        const rows = await snapshot();
-        await reset();
-        return rows;
-    }
-
-    it.each(SCENARIOS)('$name', async ({ before, after, answers = {}, isDownOpen = false }) => {
-        const [expectedBefore, expectedAfter] = [await snapshotOf(before), await snapshotOf(after)];
-        expect(expectedAfter).not.toEqual(expectedBefore);
-        const { up, down, questions } = draftMigration(readSchema(before, dialect), readSchema(after, dialect), answers, dialect);
-        expect(questions.filter((question) => !question.answer)).toEqual([]);
-        expect([hasOpenTodo(up.sql), hasOpenTodo(down.sql)]).toEqual([false, isDownOpen]);
-
-        await database.exec(before);
-        await database.exec(up.sql);
-        expect(await snapshot()).toEqual(expectedAfter);
-        if (isDownOpen) return;
-        await database.exec(down.sql);
-        expect(await snapshot()).toEqual(expectedBefore);
-    });
+    testScenarios('postgresql', SCENARIOS, SNAPSHOT, () => database);
 });

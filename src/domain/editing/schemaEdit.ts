@@ -6,10 +6,7 @@ export interface TextEdit {
     insert: string;
 }
 
-/**
- * A change made on the diagram, as a change to the text of the SQL. Such a change only adds text: what the user wrote,
- * and how they wrote it, stays as it is.
- */
+/** A change made on the diagram, as a change to the text of the SQL. What it is not about stays as the user wrote it. */
 export interface SchemaEdit {
     /** In the order of the text, with positions in the text before the change. */
     edits: TextEdit[];

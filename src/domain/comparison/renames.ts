@@ -1,6 +1,15 @@
 import type { Column, Table } from '../schema/types';
 import { hasSameWords } from './sameWords';
 
+/** A table or column that has another name than before. */
+export interface Rename {
+    kind: 'table' | 'column';
+    /** The table, by the name it has now. */
+    table: string;
+    from: string;
+    to: string;
+}
+
 export type RenameAnswer = 'renamed' | 'replaced';
 
 /** The answers so far, by the id of the question. */

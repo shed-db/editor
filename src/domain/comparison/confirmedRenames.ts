@@ -1,16 +1,7 @@
 import { displayName } from '../schema/queries';
 import type { Schema } from '../schema/types';
-import { columnQuestionId, tableQuestionId, type RenameAnswer, type RenameAnswers } from './renames';
+import { columnQuestionId, tableQuestionId, type Rename, type RenameAnswer, type RenameAnswers } from './renames';
 import { matchSchemas, type SchemaMatch } from './schemaMatch';
-
-/** A table or column that has another name than before. */
-export interface Rename {
-    kind: 'table' | 'column';
-    /** The table, by the name it has now. */
-    table: string;
-    from: string;
-    to: string;
-}
 
 interface LikelyRename {
     questionId: string;
@@ -34,7 +25,7 @@ export function answersFor(renames: readonly Rename[], before: Schema, after: Sc
     }
 }
 
-const isSameRename = (a: Rename, b: Rename) => a.kind === b.kind && a.table === b.table && a.from === b.from && a.to === b.to;
+export const isSameRename = (a: Rename, b: Rename) => a.kind === b.kind && a.table === b.table && a.from === b.from && a.to === b.to;
 
 function likelyRenames(match: SchemaMatch): LikelyRename[] {
     return match.tables.flatMap(({ before, after, rename, columns }) => {

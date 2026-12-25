@@ -66,7 +66,7 @@ export function Playground() {
                 </button>
             </header>
             <main className="min-h-0 flex-1">
-                <SchemaEditor key={openCount} dialect={dialect} initialDocument={project.document} baselineSql={project.baselineSql} onChange={keepChange} />
+                <SchemaEditor key={openCount} dialect={dialect} name="shop" initialDocument={project.document} baselineSql={project.baselineSql} onChange={keepChange} />
             </main>
         </div>
     );

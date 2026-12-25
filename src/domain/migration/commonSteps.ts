@@ -1,10 +1,10 @@
 import type { ObjectDropper } from '../dialects/dialect';
-import type { Column } from '../schema/types';
+import type { Column, Table } from '../schema/types';
 import type { MigrationWriter } from './migrationWriter';
 import { step, todoStep, type StepNote } from './migrationStep';
 import { createObjectSteps } from './objectSteps';
 
-/** The changes PostgreSQL and MySQL write in the same words. */
+/** The changes most databases write in the same words. */
 type CommonChange =
     | 'tableAdded'
     | 'tableRemoved'
@@ -16,18 +16,25 @@ type CommonChange =
     | 'indexAdded'
     | 'objectAdded'
     | 'objectRemoved'
-    | 'objectChanged';
+    | 'objectChanged'
+    | 'viewAffected'
+    | 'constraintAffected'
+    | 'indexAffected'
+    | 'tableRebuilt';
 
 export interface CommonStepOptions {
     dropObject: ObjectDropper;
+    /** What ends the statement that makes an object. A semicolon when left out. */
+    endObject?(sql: string): string;
+    addColumnWords: 'ADD COLUMN' | 'ADD';
     /** True when the database gives the column its values: a counter, a computed column. */
-    fillsItself(column: Column): boolean;
+    fillsItself(column: Column, table: Table): boolean;
     /** What happens to existing rows when a column is added that refuses NULL and has no default. */
     requiredColumnWarning: string;
 }
 
 /** The steps for the common changes. New things are written with the user's own text, so nothing of it is lost. */
-export function createCommonSteps({ dropObject, fillsItself, requiredColumnWarning }: CommonStepOptions): Pick<MigrationWriter, CommonChange> {
+export function createCommonSteps({ dropObject, endObject = (sql) => `${sql};`, addColumnWords, fillsItself, requiredColumnWarning }: CommonStepOptions): Pick<MigrationWriter, CommonChange> {
     return {
         tableAdded: ({ table }) => [step('createTables', `${table.createSql};`)],
 
@@ -46,10 +53,10 @@ export function createCommonSteps({ dropObject, fillsItself, requiredColumnWarni
             ),
         ],
 
-        columnAdded: ({ table, column, needsNewTable }) => {
-            const isRequired = !column.isNullable && !column.default && !fillsItself(column);
+        columnAdded: ({ table, column, needsNewTable, isTableNew }) => {
+            const isRequired = !isTableNew && !column.isNullable && !column.default && !fillsItself(column, table);
             const warning: StepNote | undefined = isRequired ? { level: 'check', message: requiredColumnWarning } : undefined;
-            return [step(needsNewTable ? 'addColumnsForNewTables' : 'addColumns', `ALTER TABLE ${table.name.sql} ADD COLUMN ${column.definitionSql};`, warning)];
+            return [step(needsNewTable ? 'addColumnsForNewTables' : 'addColumns', `ALTER TABLE ${table.name.sql} ${addColumnWords} ${column.definitionSql};`, warning)];
         },
 
         columnRemoved: ({ table, column }) => [
@@ -65,22 +72,28 @@ export function createCommonSteps({ dropObject, fillsItself, requiredColumnWarni
                 : todoStep('rename', `Say whether ${table.name.sql}.${from.sql} was renamed to ${to.sql}, or removed and replaced.`),
         ],
 
-        constraintAdded: ({ table, constraint }) => [
+        constraintAdded: ({ table, constraint, isTableNew }) => [
             step(
                 constraint.kind === 'foreignKey' ? 'addForeignKeys' : 'addKeys',
                 `ALTER TABLE ${table.name.sql} ADD ${constraint.definitionSql};`,
-                { level: 'check', message: 'Fails when rows in the table break it.' }
+                isTableNew ? undefined : { level: 'check', message: 'Fails when rows in the table break it.' }
             ),
         ],
 
-        indexAdded: ({ table, index }) => [
+        indexAdded: ({ table, index, isTableNew }) => [
             step(
                 'addKeys',
                 index.writtenIn === 'statement' ? `${index.definitionSql};` : `ALTER TABLE ${table.name.sql} ADD ${index.definitionSql};`,
-                index.kind === 'unique' ? { level: 'check', message: 'Fails when rows in the table have the same values.' } : undefined
+                index.kind === 'unique' && !isTableNew ? { level: 'check', message: 'Fails when rows in the table have the same values.' } : undefined
             ),
         ],
 
-        ...createObjectSteps(dropObject),
+        ...createObjectSteps(dropObject, endObject),
+
+        // Most databases bring these along by themselves. The writers of the ones that do not say what to do.
+        viewAffected: () => [],
+        constraintAffected: () => [],
+        indexAffected: () => [],
+        tableRebuilt: () => [],
     };
 }

@@ -2,12 +2,13 @@ import { useCallback, useEffect, useState } from 'react';
 import { buildDiagram } from '../domain/diagram/diagramBuilder';
 import { arrangeTables } from '../domain/diagram/autoLayout';
 import { keepLayout } from '../domain/diagram/layoutKeeper';
+import type { LayoutEdit } from '../domain/diagram/layoutEdits';
 import type { DiagramLayout, Position } from '../domain/diagram/types';
 import type { Dialect } from '../domain/dialects';
 import { readSchema } from '../domain/reading/schemaReader';
 import type { Problem, Schema } from '../domain/schema/types';
 
-/** What is saved of a schema: the SQL as the user wrote it, and where the tables stand on the diagram. */
+/** What is saved of a schema: the SQL as the user wrote it, and what they made of the diagram. */
 export interface SchemaDocument {
     schemaSql: string;
     layout: DiagramLayout;
@@ -21,7 +22,7 @@ export interface SchemaDocumentState extends SchemaDocument {
     /** False for the moment between typing and reading: the schema is of an earlier text. */
     isRead: boolean;
     changeSql(sql: string): void;
-    moveTables(positions: DiagramLayout): void;
+    changeLayout(edit: LayoutEdit): void;
     /** Forgets where the tables stand and arranges them again. */
     arrange(): void;
 }
@@ -58,11 +59,14 @@ export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument, get
         return () => clearTimeout(timer);
     }, [schemaSql, reading.sql, dialect, getViewCenter]);
 
-    const moveTables = useCallback((positions: DiagramLayout) => setReading((previous) => ({ ...previous, layout: { ...previous.layout, ...positions } })), []);
-    const arrange = useCallback(() => setReading((previous) => ({ ...previous, layout: arrangeTables(buildDiagram(previous.schema)) })), []);
+    const changeLayout = useCallback((edit: LayoutEdit) => setReading((previous) => ({ ...previous, layout: edit(previous.layout) })), []);
+    const arrange = useCallback(
+        () => setReading((previous) => ({ ...previous, layout: { ...previous.layout, tables: arrangeTables(buildDiagram(previous.schema), previous.layout.groups) } })),
+        []
+    );
 
     const { schema, problems, isUnfinished, layout } = reading;
-    return { schemaSql, layout, schema, problems, isUnfinished, isRead: schemaSql === reading.sql, changeSql: setSchemaSql, moveTables, arrange };
+    return { schemaSql, layout, schema, problems, isUnfinished, isRead: schemaSql === reading.sql, changeSql: setSchemaSql, changeLayout, arrange };
 }
 
 function readAgain(previous: Reading, sql: string, dialect: Dialect, viewCenter: Position | undefined): Reading {

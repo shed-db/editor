@@ -1,16 +1,18 @@
 import { hasSameWords } from '../../comparison/sameWords';
 import { createCommonSteps } from '../../migration/commonSteps';
-import { step, todoStep, type StepNote } from '../../migration/migrationStep';
+import { step, todoStep, type MigrationStep, type StepNote } from '../../migration/migrationStep';
 import type { MigrationWriter } from '../../migration/migrationWriter';
 import type { Column, Constraint, SchemaObject, Table } from '../../schema/types';
 import { defaultNames } from './defaultNames';
+import { grammar } from './grammar';
 import { naming } from './naming';
 
 const isCounter = (column: Column) => column.attributes.some((attribute) => attribute[0] === 'auto_increment');
 
 const commonSteps = createCommonSteps({
     dropObject,
-    fillsItself: (column) => isCounter(column) || column.generated !== undefined,
+    addColumnWords: 'ADD COLUMN',
+    fillsItself: grammar.fillsItself,
     requiredColumnWarning: "Existing rows get an empty value ('' or 0): the column refuses NULL and has no default.",
 });
 
@@ -29,8 +31,9 @@ export const migrationWriter: MigrationWriter = {
             : todoStep('changeColumns', `The options of ${to.name.sql} were removed. Write the ones it should have.\nBefore: ${from.optionsSql}`),
     ],
 
-    /** MySQL reads a view when it is used, so the tables under it can change. */
-    viewAffected: () => [],
+    /** The two ends of a foreign key must have the same type at all times, so it goes while they change. */
+    constraintAffected: ({ from, to, why }) =>
+        to.constraint.kind === 'foreignKey' && why === 'type' ? [...writeConstraintRemoved(from), ...commonSteps.constraintAdded({ kind: 'constraintAdded', ...to })] : [],
 
     /** MySQL can put a column where the script has it. */
     columnAdded: (change) => {
@@ -51,11 +54,7 @@ export const migrationWriter: MigrationWriter = {
         return [step(phase, `ALTER TABLE ${table.name.sql} MODIFY COLUMN ${to.definitionWithoutConstraintsSql};`, ...notes)];
     },
 
-    constraintRemoved: ({ table, constraint }) => {
-        const name = constraint.name?.sql ?? naming.write(defaultNames.constraint(table, constraint));
-        const note = constraint.name || constraint.kind === 'primaryKey' ? undefined : guessedName(name);
-        return [step(constraint.kind === 'foreignKey' ? 'dropForeignKeys' : 'dropKeys', dropConstraint(table, constraint, name), note)];
-    },
+    constraintRemoved: writeConstraintRemoved,
 
     indexRemoved: ({ table, index }) => {
         const name = index.name?.sql ?? naming.write(defaultNames.index(table, index));
@@ -64,6 +63,12 @@ export const migrationWriter: MigrationWriter = {
 };
 
 const guessedName = (name: string): StepNote => ({ level: 'check', message: `Your SQL does not name this. ${name} is the name MySQL normally gives it.` });
+
+function writeConstraintRemoved({ table, constraint }: { table: Table; constraint: Constraint }): MigrationStep[] {
+    const name = constraint.name?.sql ?? naming.write(defaultNames.constraint(table, constraint));
+    const note = constraint.name || constraint.kind === 'primaryKey' ? undefined : guessedName(name);
+    return [step(constraint.kind === 'foreignKey' ? 'dropForeignKeys' : 'dropKeys', dropConstraint(table, constraint, name), note)];
+}
 
 function dropConstraint(table: Table, constraint: Constraint, name: string): string {
     const alter = `ALTER TABLE ${table.name.sql}`;

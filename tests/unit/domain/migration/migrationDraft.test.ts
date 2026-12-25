@@ -118,4 +118,87 @@ describe('draftMigration', () => {
             'ALTER TABLE t ADD UNIQUE KEY uq_n (n);',
         ]);
     });
+
+    it('warns about rows only where there can be some', () => {
+        const users = 'CREATE TABLE users (id int);';
+        const index = 'CREATE UNIQUE INDEX by_id ON users (id);';
+        expect(draft('', `${users} ${index}`).up.sql).not.toContain('CHECK:');
+        expect(draft(users, `${users} ${index}`).up.sql).toContain('-- CHECK: Fails when rows in the table have the same values.');
+    });
+
+    it('makes a SQLite table again for what SQLite cannot change, and for nothing else', () => {
+        const before = 'CREATE TABLE "my notes" (id INTEGER PRIMARY KEY, text TEXT, old INT);\nCREATE INDEX by_text ON "my notes" (text);';
+        const added = before.replace('old INT', 'old INT, added INT DEFAULT 0');
+        expect(statements(draft(before, added, { dialect: 'sqlite' }).up)).toEqual(['ALTER TABLE "my notes" ADD COLUMN added INT DEFAULT 0;']);
+
+        const { up } = draft(before, before.replace('text TEXT, old INT', 'text TEXT NOT NULL'), { dialect: 'sqlite' });
+        expect(statements(up)).toEqual([
+            'CREATE TABLE "my notes__new" (id INTEGER PRIMARY KEY, text TEXT NOT NULL);',
+            'INSERT INTO "my notes__new" (id, text)\nSELECT id, text FROM "my notes";',
+            'PRAGMA legacy_alter_table = ON;',
+            'DROP TABLE "my notes";',
+            'ALTER TABLE "my notes__new" RENAME TO "my notes";',
+            'PRAGMA legacy_alter_table = OFF;',
+            'CREATE INDEX by_text ON "my notes" (text);',
+        ]);
+        expect(up.sql).toContain('-- DATA LOSS: Deletes the values in "my notes".old.');
+        expect(up.sql).toContain('-- CHECK: Fails when a row has no value for text.');
+    });
+
+    it('takes off what stands on a SQL Server column while the column changes', () => {
+        const { up } = draft(
+            'CREATE TABLE t (id int NOT NULL CONSTRAINT t_key PRIMARY KEY, n int CONSTRAINT df_n DEFAULT 1); CREATE INDEX by_n ON t (n);',
+            'CREATE TABLE t (id bigint NOT NULL CONSTRAINT t_key PRIMARY KEY, n bigint CONSTRAINT df_n DEFAULT 1); CREATE INDEX by_n ON t (n);',
+            { dialect: 'mssql' }
+        );
+        expect(statements(up)).toEqual([
+            'ALTER TABLE t DROP CONSTRAINT t_key;',
+            'DROP INDEX by_n ON t;',
+            'ALTER TABLE t ALTER COLUMN id bigint NOT NULL;',
+            'ALTER TABLE t DROP CONSTRAINT df_n;',
+            'ALTER TABLE t ALTER COLUMN n bigint NULL;',
+            'ALTER TABLE t ADD CONSTRAINT df_n DEFAULT 1 FOR n;',
+            'ALTER TABLE t ADD CONSTRAINT t_key PRIMARY KEY (id);',
+            'CREATE INDEX by_n ON t (n);',
+        ]);
+    });
+
+    describe('Oracle', () => {
+        it('has nothing to do when only the writing changed', () => {
+            const { up } = draft(
+                'CREATE TABLE a (n INT, m DECIMAL(5,0), s VARCHAR(10), PRIMARY KEY (n) ENABLE);',
+                'create table "A" (N number(38) not null, m number(5), s varchar2(10 byte), primary key ("N"));',
+                { dialect: 'oracle' }
+            );
+            expect(up.sql).toBe('');
+        });
+
+        it('changes only what differs about a column, with the foreign keys off that hold its type', () => {
+            const { up, down } = draft(
+                'CREATE TABLE a (id NUMBER(10) PRIMARY KEY, code VARCHAR2(10) UNIQUE, n INTEGER DEFAULT 1);\nCREATE TABLE b (id NUMBER GENERATED ALWAYS AS IDENTITY, a_id NUMBER(10), CONSTRAINT b_a FOREIGN KEY (a_id) REFERENCES a (id));',
+                'CREATE TABLE a (id NUMBER(19) PRIMARY KEY, code VARCHAR2(10) NOT NULL, n NUMBER(38), made DATE DEFAULT SYSDATE);\nCREATE TABLE b (id NUMBER NOT NULL, a_id NUMBER(19), CONSTRAINT b_a FOREIGN KEY (a_id) REFERENCES a (id));',
+                { dialect: 'oracle' }
+            );
+            expect(statements(up)).toEqual([
+                'ALTER TABLE b DROP CONSTRAINT b_a;',
+                'ALTER TABLE a DROP UNIQUE (code);',
+                'ALTER TABLE a ADD made DATE DEFAULT SYSDATE;',
+                'ALTER TABLE a MODIFY (id NUMBER(19));',
+                'ALTER TABLE a MODIFY (code NOT NULL);',
+                'ALTER TABLE a MODIFY (n DEFAULT NULL);',
+                'ALTER TABLE b MODIFY (id DROP IDENTITY);',
+                'ALTER TABLE b MODIFY (a_id NUMBER(19));',
+                'ALTER TABLE b ADD CONSTRAINT b_a FOREIGN KEY (a_id) REFERENCES a (id);',
+            ]);
+            // Oracle cannot make a column count that is already there.
+            expect(hasOpenTodo(down.sql)).toBe(true);
+        });
+
+        it('ends a routine with the line that runs it', () => {
+            const routine = 'CREATE OR REPLACE PROCEDURE p IS\nBEGIN\n    NULL;\nEND;';
+            const { up, down } = draft('', `${routine}\n/\nCREATE SEQUENCE s;`, { dialect: 'oracle' });
+            expect(statements(up)).toEqual(['CREATE SEQUENCE s;', `${routine}\n/`]);
+            expect(statements(down)).toEqual(['DROP PROCEDURE p;', 'DROP SEQUENCE s;']);
+        });
+    });
 });

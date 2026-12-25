@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { getDialect, type DialectId } from '../../../../src/domain/dialects';
 import { readSchema } from '../../../../src/domain/reading/schemaReader';
-import { MYSQL_SHOP, POSTGRESQL_SHOP } from '../../../samples';
+import { MSSQL_SHOP, MYSQL_SHOP, ORACLE_SHOP, POSTGRESQL_SHOP, SQLITE_SHOP } from '../../../samples';
 
 const read = (sql: string, dialect: DialectId = 'postgresql') => readSchema(sql, getDialect(dialect));
 const messages = (sql: string, dialect?: DialectId) => read(sql, dialect).problems.map((problem) => problem.message);
@@ -120,9 +120,53 @@ describe('readSchema', () => {
         ]);
     });
 
+    it('reads the names and columns only SQLite allows', () => {
+        const { tables, problems } = read('CREATE TABLE [Order Items] (a, `b` PRIMARY KEY, "c d" VARYING CHARACTER(9) COLLATE NOCASE UNIQUE) STRICT, WITHOUT ROWID;', 'sqlite');
+        expect(problems).toEqual([]);
+        expect(tables[0].name.key).toBe('order items');
+        expect(tables[0].columns.map(({ name, typeSql }) => [name, typeSql])).toEqual([['a', ''], ['b', ''], ['c d', 'VARYING CHARACTER(9)']]);
+        expect(tables[0].constraints.map(({ kind, columns }) => [kind, columns])).toEqual([['primaryKey', ['b']], ['unique', ['c d']]]);
+    });
+
+    it('reads a script that SQL Server wrote like one a person did', () => {
+        const generated = `CREATE TABLE [dbo].[orders](
+                [id] [bigint] IDENTITY(1,1) NOT NULL,
+                [name] [nvarchar](50) NULL,
+                [user_id] [int] NULL,
+             CONSTRAINT [orders_key] PRIMARY KEY CLUSTERED ([id] ASC) ON [PRIMARY]
+            ) ON [PRIMARY]
+            GO
+            ALTER TABLE [dbo].[orders] ADD  CONSTRAINT [df_name]  DEFAULT ('x') FOR [name]
+            GO
+            ALTER TABLE [dbo].[orders]  WITH CHECK ADD  CONSTRAINT [o_user] FOREIGN KEY([user_id]) REFERENCES [dbo].[users] ([id])
+            GO
+            ALTER TABLE [dbo].[orders] CHECK CONSTRAINT [o_user]
+            GO`;
+        const byHand = "CREATE TABLE orders (id bigint IDENTITY CONSTRAINT orders_key PRIMARY KEY, name nvarchar(50) CONSTRAINT df_name DEFAULT ('x'), user_id int CONSTRAINT o_user FOREIGN KEY REFERENCES users (id));";
+        const users = 'CREATE TABLE users (id int PRIMARY KEY);\n';
+        const summary = (sql: string) => {
+            const { tables, problems } = read(users + sql, 'mssql');
+            const [, { columns, constraints }] = tables;
+            return [
+                problems,
+                columns.map(({ key, type, isNullable, default: value, defaultName, attributes }) => [key, type, isNullable, value, defaultName?.key, attributes]),
+                constraints.map(({ kind, name, columns: keys, options, references }) => [kind, name?.key, keys, options, references?.table.key]),
+            ];
+        };
+        expect(summary(generated)).toEqual(summary(byHand));
+    });
+
+    it('asks for the line after a routine that Oracle needs', () => {
+        expect(messages('CREATE PROCEDURE p IS BEGIN NULL; END;\nCREATE TABLE a (id NUMBER);', 'oracle')).toEqual([expect.stringContaining('/')]);
+        expect(messages('CREATE PROCEDURE p IS BEGIN NULL; END;\n/\nCREATE TABLE a (id NUMBER);', 'oracle')).toEqual([]);
+    });
+
     it.each([
         ['postgresql', POSTGRESQL_SHOP],
         ['mysql', MYSQL_SHOP],
+        ['sqlite', SQLITE_SHOP],
+        ['mssql', MSSQL_SHOP],
+        ['oracle', ORACLE_SHOP],
     ] as const)('reads the %s sample without problems, and never fails on a script that is half typed', (dialect, sample) => {
         expect(read(sample, dialect).problems).toEqual([]);
         for (let length = 0; length < sample.length; length += 3) expect(() => read(sample.slice(0, length), dialect)).not.toThrow();

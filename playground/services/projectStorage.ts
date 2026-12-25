@@ -1,5 +1,6 @@
 import type { DialectId, SchemaDocument } from '../../src';
-import { MYSQL_SHOP, POSTGRESQL_SHOP } from '../sampleSchemas';
+import { EMPTY_LAYOUT } from '../../src/schema';
+import { MSSQL_SHOP, MYSQL_SHOP, ORACLE_SHOP, POSTGRESQL_SHOP, SQLITE_SHOP } from '../sampleSchemas';
 
 /** One schema per database, kept in this browser. In the real app this is the repository on the server or in the local store. */
 export interface Project {
@@ -14,12 +15,18 @@ export interface SavedMigration {
     downSql: string;
 }
 
-const SAMPLES: Record<DialectId, string> = { postgresql: POSTGRESQL_SHOP, mysql: MYSQL_SHOP };
+const SAMPLES: Record<DialectId, string> = {
+    postgresql: POSTGRESQL_SHOP,
+    mysql: MYSQL_SHOP,
+    sqlite: SQLITE_SHOP,
+    mssql: MSSQL_SHOP,
+    oracle: ORACLE_SHOP,
+};
 
-const storageKey = (dialect: DialectId) => `shed-editor-playground:${dialect}`;
+const storageKey = (dialect: DialectId) => `shed-editor/project/${dialect}`;
 
 export function createSampleProject(dialect: DialectId): Project {
-    return { document: { schemaSql: SAMPLES[dialect], layout: {} }, baselineSql: SAMPLES[dialect], migrations: [] };
+    return { document: { schemaSql: SAMPLES[dialect], layout: EMPTY_LAYOUT }, baselineSql: SAMPLES[dialect], migrations: [] };
 }
 
 export function loadProject(dialect: DialectId): Project {

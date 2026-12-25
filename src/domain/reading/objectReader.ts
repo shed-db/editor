@@ -8,7 +8,9 @@ import { rangeOf, TokenCursor } from './tokenCursor';
 const OBJECT_KINDS = [
     ['MATERIALIZED', 'VIEW'],
     ['EVENT', 'TRIGGER'],
-    ...['VIEW', 'TYPE', 'DOMAIN', 'FUNCTION', 'PROCEDURE', 'AGGREGATE', 'TRIGGER', 'EVENT', 'SEQUENCE', 'EXTENSION', 'SCHEMA'].map((kind) => [kind]),
+    ['PACKAGE', 'BODY'],
+    ['TYPE', 'BODY'],
+    ...['VIEW', 'TYPE', 'DOMAIN', 'FUNCTION', 'PROCEDURE', 'PROC', 'PACKAGE', 'SYNONYM', 'AGGREGATE', 'TRIGGER', 'EVENT', 'SEQUENCE', 'EXTENSION', 'SCHEMA'].map((kind) => [kind]),
     ...['POLICY', 'RULE', 'INDEX', 'TABLE', 'DATABASE', 'ROLE', 'USER', 'COLLATION', 'OPERATOR', 'CAST', 'STATISTICS', 'PUBLICATION', 'SERVER'].map((kind) => [kind]),
 ];
 
@@ -22,13 +24,13 @@ export function readObject(statement: Statement, source: ReadSource, isBeforeTab
     return { ...common, ...(readCreated(statement, source) ?? readComment(statement, source) ?? describeStatement(statement, words)) };
 }
 
-type Description = Pick<SchemaObject, 'kind' | 'label' | 'key' | 'nameSql' | 'onTableSql' | 'isReplaceable'>;
+type Description = Pick<SchemaObject, 'kind' | 'label' | 'key' | 'nameSql' | 'onTableSql' | 'onTableKey' | 'isReplaceable'>;
 
 function readCreated(statement: Statement, source: ReadSource): Description | undefined {
     const { naming } = source.dialect;
     const cursor = new TokenCursor(statement.tokens);
     if (!cursor.takeWords('CREATE')) return undefined;
-    const isReplaceable = cursor.takeWords('OR', 'REPLACE');
+    const isReplaceable = cursor.takeWords('OR', 'REPLACE') || cursor.takeWords('OR', 'ALTER');
 
     const kind = takeKind(cursor);
     if (!kind) return undefined;
@@ -46,7 +48,7 @@ function readCreated(statement: Statement, source: ReadSource): Description | un
         cursor.takeUntil((token) => token.kind === 'word' && token.value === 'ON');
         cursor.takeWords('ON');
         const table = takeQualifiedName(cursor, naming);
-        return { ...description, key: `${description.key} on ${table?.key}`, onTableSql: table?.sql };
+        return { ...description, key: `${description.key} on ${table?.key}`, onTableSql: table?.sql, onTableKey: table?.key };
     }
     return description;
 }
@@ -55,7 +57,7 @@ function takeKind(cursor: TokenCursor): string | undefined {
     // Words may come before the kind: CREATE DEFINER = root SQL SECURITY INVOKER VIEW.
     while (!cursor.isAtEnd) {
         const kind = OBJECT_KINDS.find((words) => cursor.takeWords(...words));
-        if (kind) return kind.join(' ').toLowerCase();
+        if (kind) return kind[0] === 'PROC' ? 'procedure' : kind.join(' ').toLowerCase();
         if (cursor.isSymbol('(')) return undefined;
         cursor.next();
     }

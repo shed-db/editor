@@ -1,11 +1,11 @@
-import { MySQL, PostgreSQL, sql } from '@codemirror/lang-sql';
+import { MSSQL, MySQL, PLSQL, PostgreSQL, sql, SQLite, type SQLDialect } from '@codemirror/lang-sql';
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import type { Extension } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import type { DialectId } from '../../domain/dialects';
 
-const LANGUAGES = { postgresql: PostgreSQL, mysql: MySQL };
+const LANGUAGES: Record<DialectId, SQLDialect> = { postgresql: PostgreSQL, mysql: MySQL, sqlite: SQLite, mssql: MSSQL, oracle: PLSQL };
 
 export const sqlLanguage = (dialectId: DialectId): Extension => sql({ dialect: LANGUAGES[dialectId] });
 

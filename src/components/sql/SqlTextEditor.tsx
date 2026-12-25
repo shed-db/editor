@@ -11,6 +11,8 @@ import { sqlAppearance, sqlLanguage } from './codeMirrorSetup';
 export interface SqlTextEditorHandle {
     /** Changes the text as one step that can be undone, and selects what was added. */
     apply(edit: SchemaEdit): void;
+    /** Puts another text in its place, as one step that can be undone. */
+    replace(text: string): void;
     /** Selects a part of the text and scrolls to it, without taking the focus. */
     reveal(range: TextRange): void;
 }
@@ -79,6 +81,10 @@ export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursor
             const editor = view.current!;
             editor.dispatch({ changes: edits, selection: { anchor: select.start, head: select.end }, scrollIntoView: true, userEvent: 'input' });
             editor.focus();
+        },
+        replace: (text) => {
+            const editor = view.current!;
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, userEvent: 'input' });
         },
         reveal: ({ start, end }) => {
             const editor = view.current!;

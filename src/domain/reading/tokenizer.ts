@@ -61,16 +61,18 @@ export function tokenize(sql: string, rules: LexicalRules): TokenizedSql {
         }
 
         const character = sql[at];
-        if (character === rules.nameQuote) {
-            const end = endOfQuoted(sql, at, false) ?? leaveOpen('quote');
-            add('quotedName', end, sql.slice(at + 1, end - 1).replaceAll(character + character, character));
+        const closingQuote = rules.nameQuotes[character];
+        if (closingQuote) {
+            const end = endOfQuoted(sql, at, closingQuote, false) ?? leaveOpen('quote');
+            add('quotedName', end, sql.slice(at + 1, end - 1).replaceAll(closingQuote + closingQuote, closingQuote));
             continue;
         }
         if (rules.stringQuotes.includes(character)) {
             const previous = tokens.at(-1);
-            const isEscapeString = previous?.end === at && previous.value === 'E';
-            const end = endOfQuoted(sql, at, rules.backslashEscapes === 'always' || isEscapeString) ?? leaveOpen('quote');
-            add('string', end);
+            const prefix = previous?.end === at ? previous.value : undefined;
+            const hasEscapes = rules.backslashEscapes === 'always' || (rules.backslashEscapes === 'afterE' && prefix === 'E');
+            const isCustom = rules.hasCustomQuotes && (prefix === 'Q' || prefix === 'NQ');
+            add('string', (isCustom ? endOfCustomQuoted(sql, at) : endOfQuoted(sql, at, character, hasEscapes)) ?? leaveOpen('quote'));
             continue;
         }
         const tag = rules.hasDollarQuotes ? matchAt(DOLLAR_TAG, sql, at) : undefined;
@@ -125,9 +127,17 @@ function endOfBlockComment(sql: string, start: number, isNested: boolean): numbe
     return undefined;
 }
 
+const CLOSING_BRACKETS: Record<string, string> = { '[': ']', '(': ')', '{': '}', '<': '>' };
+
+/** The end of `'[it's]'`: whatever follows the first quote, or the bracket that closes it, comes before the last one. */
+function endOfCustomQuoted(sql: string, start: number): number | undefined {
+    const opening = sql[start + 1];
+    const close = opening ? sql.indexOf(`${CLOSING_BRACKETS[opening] ?? opening}'`, start + 2) : -1;
+    return close === -1 ? undefined : close + 2;
+}
+
 /** The end of a quoted text that starts at `start`. A doubled quote stands for the quote itself. */
-function endOfQuoted(sql: string, start: number, hasBackslashEscapes: boolean): number | undefined {
-    const quote = sql[start];
+function endOfQuoted(sql: string, start: number, quote: string, hasBackslashEscapes: boolean): number | undefined {
     for (let at = start + 1; at < sql.length; at++) {
         if (hasBackslashEscapes && sql[at] === '\\') at++;
         else if (sql[at] === quote) {

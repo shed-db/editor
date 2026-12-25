@@ -6,14 +6,15 @@ import { createObject } from '../../migration/objectSteps';
 import type { Column, SchemaObject, Table } from '../../schema/types';
 import { defaultNames } from './defaultNames';
 import { addEnumLabels } from './enumSteps';
-import { SERIAL_TYPES } from './grammar';
+import { grammar, SERIAL_TYPES } from './grammar';
 import { naming } from './naming';
 
 const isSerial = (column: Column) => SERIAL_TYPES.has(column.type[0]);
 
 const commonSteps = createCommonSteps({
     dropObject,
-    fillsItself: (column) => isSerial(column) || column.generated !== undefined,
+    addColumnWords: 'ADD COLUMN',
+    fillsItself: grammar.fillsItself,
     requiredColumnWarning: 'Fails when the table has rows: the column refuses NULL and has no default.',
 });
 

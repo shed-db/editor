@@ -21,7 +21,8 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
 
     const isClauseWord = (token: Token) => token.kind === 'word' && grammar.columnClauseWords.has(token.value);
     // The first word is always the type: `CHARACTER` starts a type here and a clause further on.
-    const typeTokens = cursor.isAtEnd || isTypeMissing(cursor) ? [] : [cursor.next()!, ...cursor.takeUntil(isClauseWord)];
+    const isTypeMissing = cursor.isAtEnd || (isClauseWord(cursor.peek()!) && !cursor.isWord('CHARACTER'));
+    const typeTokens = isTypeMissing ? [] : [cursor.next()!, ...cursor.takeUntil(isClauseWord)];
     const clauses = readClauses(cursor, name, source, isClauseWord);
 
     const type = grammar.canonicalType(toSqlWords(typeTokens, naming));
@@ -34,6 +35,7 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
         isNullable: !isNotNull && !grammar.impliesNotNull({ type, generated, attributes }),
         default: defaultTokens && !isDefaultNull ? toSqlWords(defaultTokens, naming) : undefined,
         defaultSql: defaultTokens && !isDefaultNull ? textIn(source, rangeOf(defaultTokens)) : undefined,
+        defaultName: clauses.defaultName,
         generated,
         attributes: [...attributes].sort((a, b) => a.join(' ').localeCompare(b.join(' '))),
         definitionSql: textIn(source, range),
@@ -44,18 +46,17 @@ export function readColumn(item: readonly Token[], source: ReadSource, writtenIn
     return { column, constraints: clauses.constraints };
 }
 
-const isTypeMissing = (cursor: TokenCursor) => cursor.isWord('NOT', 'NULL', 'DEFAULT', 'PRIMARY', 'UNIQUE', 'REFERENCES', 'CHECK', 'CONSTRAINT');
-
 interface Clauses {
     isNotNull: boolean;
     default?: Token[];
+    defaultName?: Identifier;
     generated?: SqlWords;
     attributes: SqlWords[];
     constraints: Constraint[];
 }
 
 function readClauses(cursor: TokenCursor, column: Identifier, source: ReadSource, isClauseWord: (token: Token) => boolean): Clauses {
-    const { naming } = source.dialect;
+    const { naming, grammar } = source.dialect;
     const clauses: Clauses = { isNotNull: false, attributes: [], constraints: [] };
 
     while (!cursor.isAtEnd) {
@@ -64,12 +65,18 @@ function readClauses(cursor: TokenCursor, column: Identifier, source: ReadSource
 
         if (cursor.takeWords('NOT', 'NULL')) clauses.isNotNull = true;
         else if (cursor.takeWords('NULL')) continue;
-        else if (cursor.takeWords('DEFAULT')) clauses.default = takeAtLeastOne(cursor, isClauseWord);
+        else if (cursor.takeWords('DEFAULT')) {
+            clauses.default = takeAtLeastOne(cursor, isClauseWord);
+            clauses.defaultName = constraintName;
+        }
         else if (cursor.isWord('GENERATED', 'AS')) clauses.generated = toSqlWords(takeGenerated(cursor), naming);
         else {
             const constraint = takeInlineConstraint(cursor, column, constraintName, start, source);
             if (constraint) clauses.constraints.push(constraint);
-            else clauses.attributes.push(toSqlWords(takeAtLeastOne(cursor, isClauseWord), naming));
+            else {
+                const attribute = grammar.canonicalAttribute(toSqlWords(takeAtLeastOne(cursor, isClauseWord), naming));
+                if (attribute.length > 0) clauses.attributes.push(attribute);
+            }
         }
     }
     return clauses;
@@ -91,17 +98,19 @@ function takeGenerated(cursor: TokenCursor): Token[] {
         taken.push(cursor.next()!, ...cursor.takeUntil((token) => token.value === ')'));
         if (cursor.isSymbol(')')) taken.push(cursor.next()!);
     }
-    if (cursor.isWord('STORED', 'VIRTUAL')) taken.push(cursor.next()!);
+    if (cursor.isWord('STORED', 'VIRTUAL', 'PERSISTED')) taken.push(cursor.next()!);
     return taken;
 }
 
 /** Takes a key, a check or a reference written on a column, and gives it the form it has in a table definition. */
 function takeInlineConstraint(cursor: TokenCursor, column: Identifier, name: Identifier | undefined, start: number, source: ReadSource): Constraint | undefined {
     const { naming, grammar } = source.dialect;
+    // SQL Server also takes `FOREIGN KEY REFERENCES` on a column. The two words add nothing.
+    cursor.takeWords('FOREIGN', 'KEY');
     const from = cursor.peek()?.start ?? start;
 
     const build = (rest: Pick<Constraint, 'kind' | 'columns'> & Partial<Constraint>, tableForm: (written: string) => string): Constraint => {
-        const options = toSqlWords(takeConstraintOptions(cursor), naming);
+        const options = grammar.canonicalKeyOptions(rest.kind, toSqlWords(takeConstraintOptions(cursor, grammar.keyQualifiers), naming));
         const range: TextRange = { start, end: cursor.peek(-1)!.end };
         const written = textIn(source, { start: from, end: range.end });
         const keptName = rest.kind === 'primaryKey' && !grammar.keepsPrimaryKeyName ? undefined : name;
@@ -126,13 +135,13 @@ function takeInlineConstraint(cursor: TokenCursor, column: Identifier, name: Ide
     return undefined;
 }
 
-function takeConstraintOptions(cursor: TokenCursor): Token[] {
+function takeConstraintOptions(cursor: TokenCursor, qualifiers: ReadonlySet<string>): Token[] {
     const options: Token[] = [];
     const take = (count: number) => {
         for (let taken = 0; taken < count; taken++) options.push(cursor.next()!);
     };
     for (;;) {
-        if (cursor.isWord('DEFERRABLE')) take(1);
+        if (cursor.isWord('DEFERRABLE', ...qualifiers)) take(1);
         else if (cursor.isWord('INITIALLY')) take(2);
         else if (cursor.isWord('NOT') && ['DEFERRABLE', 'ENFORCED', 'VALID'].includes(cursor.peek(1)?.value ?? '')) take(2);
         else if (cursor.isWord('NO') && cursor.peek(1)?.value === 'INHERIT') take(2);

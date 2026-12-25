@@ -13,18 +13,22 @@ export function readTableConstraint(item: readonly Token[], source: ReadSource, 
     const base = { range, writtenIn, definitionSql: textIn(source, range) };
 
     if (cursor.takeWords('PRIMARY', 'KEY')) {
+        const qualifiers = takeQualifiers(cursor, source);
         const columns = takeColumnList(cursor, source);
         if (!columns) return undefined;
-        return { ...base, kind: 'primaryKey', name: grammar.keepsPrimaryKeyName ? name : undefined, columns: columns.keys, options: [...columns.details, ...takeWordsLeft(cursor, source)] };
+        const options = grammar.canonicalKeyOptions('primaryKey', [...qualifiers, ...columns.details, ...takeWordsLeft(cursor, source)]);
+        return { ...base, kind: 'primaryKey', name: grammar.keepsPrimaryKeyName ? name : undefined, columns: columns.keys, options };
     }
 
     if (cursor.takeWords('UNIQUE')) {
         cursor.takeAnyWord('KEY', 'INDEX');
         const nulls = cursor.isWord('NULLS') ? toSqlWords(cursor.takeUntil((token) => token.value === '('), naming) : [];
+        const qualifiers = takeQualifiers(cursor, source);
         if (isName(cursor.peek())) name = takeIdentifier(cursor, naming);
         const columns = takeColumnList(cursor, source);
         if (!columns) return undefined;
-        return { ...base, kind: 'unique', name, columns: columns.keys, options: [...nulls, ...columns.details, ...takeWordsLeft(cursor, source)] };
+        const options = grammar.canonicalKeyOptions('unique', [...nulls, ...qualifiers, ...columns.details, ...takeWordsLeft(cursor, source)]);
+        return { ...base, kind: 'unique', name, columns: columns.keys, options };
     }
 
     if (cursor.takeWords('FOREIGN', 'KEY')) {
@@ -32,13 +36,13 @@ export function readTableConstraint(item: readonly Token[], source: ReadSource, 
         const columns = takeColumnList(cursor, source);
         const references = takeReferences(cursor, source);
         if (!columns || !references) return undefined;
-        return { ...base, kind: 'foreignKey', name, columns: columns.keys, references, options: takeWordsLeft(cursor, source) };
+        return { ...base, kind: 'foreignKey', name, columns: columns.keys, references, options: grammar.canonicalKeyOptions('foreignKey', takeWordsLeft(cursor, source)) };
     }
 
     if (cursor.takeWords('CHECK')) {
         const condition = cursor.takeParentheses();
         if (!condition) return undefined;
-        return { ...base, kind: 'check', name, columns: [], expression: toSqlWords(condition.inner, naming), options: takeWordsLeft(cursor, source) };
+        return { ...base, kind: 'check', name, columns: [], expression: toSqlWords(condition.inner, naming), options: grammar.canonicalKeyOptions('check', takeWordsLeft(cursor, source)) };
     }
 
     if (cursor.isWord('EXCLUDE')) {
@@ -49,14 +53,22 @@ export function readTableConstraint(item: readonly Token[], source: ReadSource, 
 
 const takeWordsLeft = (cursor: TokenCursor, source: ReadSource): SqlWords => toSqlWords(cursor.takeRest(), source.dialect.naming);
 
+/** Takes the words that say how a key or an index is kept, up to its name or its columns. */
+export function takeQualifiers(cursor: TokenCursor, source: ReadSource): SqlWords {
+    const { naming, grammar } = source.dialect;
+    return toSqlWords(cursor.takeUntil((token) => token.kind !== 'word' || !grammar.keyQualifiers.has(token.value)), naming);
+}
+
 /** Takes `(a, b)`. `details` holds the list again when a part is more than a column: a prefix length, a direction. */
 function takeColumnList(cursor: TokenCursor, source: ReadSource): { keys: string[]; details: SqlWords } | undefined {
     const { naming } = source.dialect;
     const list = cursor.takeParentheses();
     if (!list) return undefined;
-    const parts = splitAtCommas(list.inner);
+    // ASC is how a column is ordered anyway.
+    const inner = list.inner.filter(({ kind, value }) => kind !== 'word' || value !== 'ASC');
+    const parts = splitAtCommas(inner);
     const keys = parts.flatMap(([first]) => (isName(first) ? [toIdentifier(first, naming).key] : []));
-    return { keys, details: parts.some((part) => part.length > 1) ? toSqlWords(list.inner, naming) : [] };
+    return { keys, details: parts.some((part) => part.length > 1) ? toSqlWords(inner, naming) : [] };
 }
 
 /** Takes `REFERENCES other (id) ON DELETE CASCADE`. */

@@ -19,8 +19,9 @@ export function readSchema(sql: string, dialect: Dialect): Schema {
     const schema: Schema = { tables: [], objects: [], problems: unclosedProblems(unclosed, sql), isUnfinished: unclosed !== undefined };
 
     for (const statement of statements) {
-        if (statement.isMissingTerminator) {
-            schema.problems.push({ severity: 'error', message: 'This statement needs a semicolon at its end.', range: { start: Math.max(statement.start, statement.end - 1), end: statement.end } });
+        if (statement.missingTerminator) {
+            const message = statement.missingTerminator === ';' ? 'This statement needs a semicolon at its end.' : `This needs a line with only ${statement.missingTerminator} after it.`;
+            schema.problems.push({ severity: 'error', message, range: { start: Math.max(statement.start, statement.end - 1), end: statement.end } });
         }
 
         const created = readCreateTable(statement, source);

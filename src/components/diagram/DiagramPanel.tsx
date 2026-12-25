@@ -1,19 +1,18 @@
-import { Background, Controls, Panel, ReactFlow, ReactFlowProvider, useNodesState, type Connection, type Edge } from '@xyflow/react';
-import { LayoutGrid, Plus } from 'lucide-react';
+import type { Connection, Edge } from '@xyflow/react';
+import { Group, LayoutGrid, Plus, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { buildDiagram } from '../../domain/diagram/diagramBuilder';
+import { addGroup, addNote, changeNote, moveTables } from '../../domain/diagram/layoutEdits';
 import type { Diagram, DiagramLayout, Position } from '../../domain/diagram/types';
 import type { NewForeignKey } from '../../domain/editing/diagramEdits';
 import type { Schema } from '../../domain/schema/types';
 import { Button } from '../ui/Button';
 import { DiagramActionsContext, type DiagramActions } from './DiagramActions';
+import { DiagramCanvas } from './DiagramCanvas';
+import { positionsWithGroup, type DiagramNode } from './diagramNodes';
 import { OtherObjects } from './OtherObjects';
-import { RelationLine, type RelationLineType } from './RelationLine';
-import { columnOfEnd, foreignKeyEnd, referencedEnd, TableNode, type TableNodeType } from './TableNode';
+import { columnOfEnd } from './TableNode';
 import { useDiagramView } from './useDiagramView';
-
-const NODE_TYPES = { table: TableNode };
-const EDGE_TYPES = { relation: RelationLine };
 
 export interface DiagramPanelHandle {
     /** The point of the diagram in the middle of the screen. */
@@ -24,21 +23,20 @@ interface DiagramPanelProps extends DiagramActions {
     ref?: Ref<DiagramPanelHandle>;
     schema: Schema;
     layout: DiagramLayout;
+    imageName: string;
     /** The table the cursor is in, in the SQL. */
     activeTableId?: string;
-    onMove(positions: DiagramLayout): void;
     onArrange(): void;
     onAddTable(): void;
     onAddForeignKey(foreignKey: NewForeignKey): void;
 }
 
-/** The diagram of the schema. It shows what the SQL says; everything done on it, other than moving tables, is a change to the SQL. */
-export function DiagramPanel({ ref, schema, layout, activeTableId, reveal, addColumn, onMove, onArrange, onAddTable, onAddForeignKey }: DiagramPanelProps) {
+/**
+ * The diagram next to the SQL. It shows what the SQL says, so what is done to a table on it is a change to the SQL. Where the tables
+ * stand, the groups and the notes are its own.
+ */
+export function DiagramPanel({ ref, schema, layout, imageName, activeTableId, reveal, addColumn, changeLayout, onArrange, onAddTable, onAddForeignKey }: DiagramPanelProps) {
     const diagram = useMemo(() => buildDiagram(schema), [schema]);
-    const edges = useMemo(() => toEdges(diagram, activeTableId), [diagram, activeTableId]);
-    const [nodes, setNodes, onNodesChange] = useNodesState<TableNodeType>(toNodes(diagram, layout, activeTableId, []));
-    useEffect(() => setNodes((previous) => toNodes(diagram, layout, activeTableId, previous)), [diagram, layout, activeTableId, setNodes]);
-
     const view = useDiagramView();
     useImperativeHandle(ref, () => ({ getViewCenter: view.getCenter }), [view.getCenter]);
 
@@ -53,10 +51,10 @@ export function DiagramPanel({ ref, schema, layout, activeTableId, reveal, addCo
         if (!before || before === diagram) return;
         diagramBeforeAdd.current = undefined;
         const added = diagram.tables.find(({ id }) => !before.tables.some((table) => table.id === id));
-        if (added) view.show(added, layout[added.id]);
+        if (added) view.show(added, layout.tables[added.id]);
     }, [diagram, layout, view.show]);
 
-    const actions = useMemo(() => ({ reveal, addColumn }), [reveal, addColumn]);
+    const actions = useMemo(() => ({ reveal, addColumn, changeLayout }), [reveal, addColumn, changeLayout]);
     const connect = (connection: Connection) => onAddForeignKey(toForeignKey(connection));
     const canConnect = useCallback(
         (connection: Connection | Edge) => {
@@ -66,68 +64,49 @@ export function DiagramPanel({ ref, schema, layout, activeTableId, reveal, addCo
         [diagram]
     );
 
+    const drop = (dragged: DiagramNode, all: readonly DiagramNode[]) => {
+        if (dragged.type === 'note') return changeLayout(changeNote(dragged.data.note.id, { position: dragged.position }));
+        const positions = dragged.type === 'tableGroup' ? positionsWithGroup(dragged, diagram, layout) : Object.fromEntries(all.map((node) => [node.id, node.position]));
+        changeLayout(moveTables(positions, diagram));
+    };
+
     return (
         <DiagramActionsContext value={actions}>
-            <ReactFlowProvider>
-                <ReactFlow
-                    ref={view.container}
-                    onInit={view.keepFlow}
-                    nodes={nodes}
-                    edges={edges}
-                    nodeTypes={NODE_TYPES}
-                    edgeTypes={EDGE_TYPES}
-                    onNodesChange={onNodesChange}
-                    onNodeDragStop={(_, __, moved) => onMove(Object.fromEntries(moved.map((node) => [node.id, node.position])))}
-                    onEdgeClick={(_, edge: RelationLineType) => edge.data && reveal(edge.data.relation.range)}
-                    onConnect={connect}
-                    isValidConnection={canConnect}
-                    deleteKeyCode={null}
-                    minZoom={0.1}
-                    fitView
-                    fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
-                >
-                    <Background />
-                    <Controls showInteractive={false} />
-                    <Panel position="top-left">
-                        <OtherObjects objects={schema.objects} onReveal={reveal} />
-                    </Panel>
-                    <Panel position="top-right" className="flex gap-1.5">
+            <DiagramCanvas
+                diagram={diagram}
+                layout={layout}
+                activeTableId={activeTableId}
+                view={view}
+                imageName={imageName}
+                isEditable
+                onNodeDragStop={(_, dragged, all) => drop(dragged, all)}
+                onEdgeClick={(_, edge) => edge.data && reveal(edge.data.relation.range)}
+                onConnect={connect}
+                isValidConnection={canConnect}
+                corner={<OtherObjects objects={schema.objects} onReveal={reveal} />}
+                renderButtons={(selectedTables) => (
+                    <>
+                        <Button
+                            disabled={selectedTables.length === 0}
+                            title={selectedTables.length === 0 ? 'Select tables first: hold Shift and drag over them, or click them with Ctrl' : 'Draw a frame around the selected tables'}
+                            onClick={() => changeLayout(addGroup(selectedTables))}
+                        >
+                            <Group className="size-3.5" /> Group
+                        </Button>
+                        <Button onClick={() => changeLayout(addNote(view.getCenter() ?? { x: 0, y: 0 }))}>
+                            <StickyNote className="size-3.5" /> Note
+                        </Button>
                         <Button onClick={onArrange}>
                             <LayoutGrid className="size-3.5" /> Arrange
                         </Button>
                         <Button onClick={askForTable}>
                             <Plus className="size-3.5" /> Add table
                         </Button>
-                    </Panel>
-                </ReactFlow>
-            </ReactFlowProvider>
+                    </>
+                )}
+            />
         </DiagramActionsContext>
     );
-}
-
-function toNodes(diagram: Diagram, layout: DiagramLayout, activeTableId: string | undefined, previous: readonly TableNodeType[]): TableNodeType[] {
-    const known = new Map(previous.map((node) => [node.id, node]));
-    return diagram.tables.map((table) => ({
-        // What React Flow measured of a node is kept, so it is not drawn from nothing at every change.
-        ...known.get(table.id),
-        id: table.id,
-        type: 'table',
-        position: layout[table.id] ?? { x: 0, y: 0 },
-        data: { table, isActive: table.id === activeTableId },
-    }));
-}
-
-/** React Flow draws from the column that is referred to (its source) to the foreign key (its target). */
-function toEdges(diagram: Diagram, activeTableId: string | undefined): RelationLineType[] {
-    return diagram.relations.map((relation) => ({
-        id: relation.id,
-        type: 'relation',
-        source: relation.to.tableId,
-        sourceHandle: referencedEnd(relation.to.columnKey),
-        target: relation.from.tableId,
-        targetHandle: foreignKeyEnd(relation.from.columnKey),
-        data: { relation, isActive: activeTableId === relation.from.tableId || activeTableId === relation.to.tableId },
-    }));
 }
 
 const toForeignKey = ({ source, sourceHandle, target, targetHandle }: Connection | Edge): NewForeignKey => ({

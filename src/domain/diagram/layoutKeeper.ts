@@ -1,9 +1,10 @@
 import { findRenamedTables } from '../comparison/renames';
 import type { Schema } from '../schema/types';
-import { arrangeTables, findFreePosition, middleOf, ROW_GAP, type PlacedTable } from './autoLayout';
+import { arrangeTables, findFreePosition, middleOf, ROW_GAP, sizeOf } from './autoLayout';
 import { buildDiagram } from './diagramBuilder';
+import { frameAround } from './groupFrame';
 import { TABLE_WIDTH, tableHeight } from './tableSize';
-import type { Diagram, DiagramLayout, DiagramTable, Position } from './types';
+import type { Box, Diagram, DiagramGroup, DiagramLayout, DiagramTable, Position, TablePositions } from './types';
 
 /**
  * The layout for a schema that was just read. A table stays where it was, also when the user is typing a new name for it;
@@ -12,38 +13,43 @@ import type { Diagram, DiagramLayout, DiagramTable, Position } from './types';
  */
 export function keepLayout(layout: DiagramLayout, before: Schema | undefined, schema: Schema, viewCenter?: Position): DiagramLayout {
     const diagram = buildDiagram(schema);
-    const kept: Record<string, Position> = {};
-    for (const { id } of diagram.tables) if (layout[id]) kept[id] = layout[id];
-
     const gone = (before?.tables ?? []).filter((table) => !schema.tables.some((other) => other.name.key === table.name.key));
-    const unplaced = schema.tables.filter((table) => !kept[table.name.key]);
-    for (const { from, to } of findRenamedTables(gone, unplaced)) {
-        if (layout[from.name.key]) kept[to.name.key] = layout[from.name.key];
-    }
+    const unplaced = schema.tables.filter((table) => !layout.tables[table.name.key]);
+    const newIds = new Map(findRenamedTables(gone, unplaced).map(({ from, to }) => [from.name.key, to.name.key]));
 
-    if (Object.keys(kept).length === 0) return arrangeAround(viewCenter, diagram);
+    const isDrawn = (id: string) => diagram.tables.some((table) => table.id === id);
+    const groups = layout.groups
+        .map((group) => ({ ...group, tableIds: group.tableIds.map((id) => newIds.get(id) ?? id).filter(isDrawn) }))
+        .filter(({ tableIds }) => tableIds.length > 0);
+    const kept = Object.fromEntries(Object.entries(layout.tables).map(([id, position]) => [newIds.get(id) ?? id, position] as const).filter(([id]) => isDrawn(id)));
+
+    if (Object.keys(kept).length === 0) return { ...layout, groups, tables: arrangeAround(viewCenter, diagram, groups) };
     for (const table of diagram.tables) {
         if (kept[table.id]) continue;
-        const placed = placedTables(diagram, kept);
-        kept[table.id] = findFreePosition(table, placed, viewCenter ?? middleOf(placed));
+        const placed = placedBoxes(diagram, kept, groups);
+        kept[table.id] = findFreePosition(sizeOf(table), placed, viewCenter ?? middleOf(placed));
     }
 
     const heights = new Map(before && buildDiagram(before).tables.map((table) => [table.id, tableHeight(table)]));
     for (const table of diagram.tables) {
         if (tableHeight(table) > (heights.get(table.id) ?? Infinity)) makeRoomUnder(table, diagram.tables, kept);
     }
-    return kept;
+    return { ...layout, groups, tables: kept };
 }
 
-const placedTables = ({ tables }: Diagram, layout: DiagramLayout): PlacedTable[] =>
-    tables.flatMap((table) => (layout[table.id] ? [{ table, position: layout[table.id] }] : []));
+/** The tables that have a place, and the frames of the groups they are in. */
+function placedBoxes({ tables }: Diagram, positions: TablePositions, groups: readonly DiagramGroup[]): Box[] {
+    const boxesOf = (some: readonly DiagramTable[]) => some.flatMap((table) => (positions[table.id] ? [{ ...positions[table.id], ...sizeOf(table) }] : []));
+    const frames = groups.map(({ tableIds }) => boxesOf(tables.filter(({ id }) => tableIds.includes(id)))).filter((boxes) => boxes.length > 0);
+    return [...boxesOf(tables), ...frames.map(frameAround)];
+}
 
-function arrangeAround(center: Position | undefined, diagram: Diagram): DiagramLayout {
-    const layout = arrangeTables(diagram);
-    if (!center || diagram.tables.length === 0) return layout;
-    const middle = middleOf(placedTables(diagram, layout));
+function arrangeAround(center: Position | undefined, diagram: Diagram, groups: readonly DiagramGroup[]): TablePositions {
+    const positions = arrangeTables(diagram, groups);
+    if (!center || diagram.tables.length === 0) return positions;
+    const middle = middleOf(placedBoxes(diagram, positions, []));
     const [right, down] = [Math.round(center.x - middle.x), Math.round(center.y - middle.y)];
-    return Object.fromEntries(Object.entries(layout).map(([id, { x, y }]) => [id, { x: x + right, y: y + down }]));
+    return Object.fromEntries(Object.entries(positions).map(([id, { x, y }]) => [id, { x: x + right, y: y + down }]));
 }
 
 /** Moves the tables that a table now covers down, and the ones those would cover in turn. */

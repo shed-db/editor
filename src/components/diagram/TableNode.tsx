@@ -15,33 +15,42 @@ export const foreignKeyEnd = (columnKey: string) => `foreignKey:${columnKey}`;
 export const columnOfEnd = (end: string) => end.slice(end.indexOf(':') + 1);
 
 export const TableNode = memo(function TableNode({ data: { table, isActive } }: NodeProps<TableNodeType>) {
-    const { reveal } = useDiagramActions();
+    const actions = useDiagramActions();
     return (
         <div style={{ width: TABLE_WIDTH }} className={classNames('group/table rounded-md border bg-card shadow-sm', isActive ? 'border-primary ring-2 ring-primary/30' : 'border-border')}>
             <button
                 type="button"
-                title="Show in the SQL"
-                onClick={() => reveal(table.range)}
+                title={actions ? 'Show in the SQL' : undefined}
+                disabled={!actions}
+                onClick={() => actions?.reveal(table.range)}
                 style={{ height: TABLE_HEADER_HEIGHT }}
-                className="flex w-full cursor-grab items-center truncate rounded-t-md border-b border-border bg-muted px-3 text-left text-sm font-semibold text-foreground"
+                className="flex w-full items-center truncate enabled:cursor-grab rounded-t-md border-b border-border bg-muted px-3 text-left text-sm font-semibold text-foreground"
             >
                 {table.title}
             </button>
             {table.columns.map((column) => (
-                <ColumnRow key={column.key} column={column} onClick={() => reveal(column.range)} />
+                <ColumnRow key={column.key} column={column} onClick={actions ? () => actions.reveal(column.range) : undefined} />
             ))}
-            <AddColumnForm tableId={table.id} />
+            {actions && <AddColumnForm tableId={table.id} addColumn={actions.addColumn} />}
         </div>
     );
 });
 
 const HANDLE = '!size-2.5 !border-2 !border-card !bg-muted-foreground opacity-0 transition-opacity group-hover/column:opacity-100';
 
-function ColumnRow({ column, onClick }: { column: DiagramColumn; onClick(): void }) {
+/** Without `onClick` the diagram is only there to be looked at. The ends of the lines are still needed then, and cannot be dragged. */
+function ColumnRow({ column, onClick }: { column: DiagramColumn; onClick?(): void }) {
+    const isEditable = onClick !== undefined;
     return (
         <div className="group/column relative" style={{ height: TABLE_ROW_HEIGHT }}>
-            <Handle type="target" position={Position.Left} id={foreignKeyEnd(column.key)} title="Drag to the column this one refers to" className={HANDLE} />
-            <button type="button" title="Show in the SQL" onClick={onClick} className="flex h-full w-full items-center gap-1.5 px-3 text-left hover:bg-muted/50">
+            <Handle type="target" position={Position.Left} id={foreignKeyEnd(column.key)} isConnectable={isEditable} title={isEditable ? 'Drag to the column this one refers to' : undefined} className={classNames(HANDLE, !isEditable && '!opacity-0')} />
+            <button
+                type="button"
+                title={isEditable ? 'Show in the SQL' : undefined}
+                disabled={!isEditable}
+                onClick={onClick}
+                className="flex h-full w-full items-center gap-1.5 px-3 text-left enabled:hover:bg-muted/50"
+            >
                 <span className="flex w-4 shrink-0 justify-center">
                     {column.isPrimaryKey ? (
                         <KeyRound aria-label="Primary key" className="size-3.5 text-(--note-warning)" />
@@ -60,9 +69,9 @@ function ColumnRow({ column, onClick }: { column: DiagramColumn; onClick(): void
                 type="source"
                 position={Position.Right}
                 id={referencedEnd(column.key)}
-                isConnectable={column.isUnique}
-                title="Drag to the column that refers to this one"
-                className={classNames(HANDLE, !column.isUnique && '!opacity-0')}
+                isConnectable={isEditable && column.isUnique}
+                title={isEditable ? 'Drag to the column that refers to this one' : undefined}
+                className={classNames(HANDLE, !(isEditable && column.isUnique) && '!opacity-0')}
             />
         </div>
     );

@@ -1,11 +1,7 @@
 import { createConnection, type Connection } from 'mysql2/promise';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { getDialect } from '../../src/domain/dialects';
-import { draftMigration } from '../../src/domain/migration/migrationDraft';
-import { hasOpenTodo } from '../../src/domain/migration/migrationScript';
-import { readSchema } from '../../src/domain/reading/schemaReader';
+import { afterAll, beforeAll, beforeEach, describe } from 'vitest';
 import { MYSQL_SHOP } from '../samples';
-import type { Scenario } from './scenarios';
+import { testScenarios, type Scenario, type TestDatabase } from './support/scenarios';
 
 /** The tests make this database, empty it before every case, and drop it at the end. They touch no other. */
 const DATABASE = 'shed_editor_test';
@@ -50,9 +46,26 @@ const SCENARIOS: Scenario[] = [
         after: 'CREATE TABLE t (id int PRIMARY KEY, b int, KEY only_b (b));',
     },
     {
+        name: 'the type of both ends of a foreign key',
+        before: 'CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE t (id int PRIMARY KEY, a_id int, KEY by_a (a_id), CONSTRAINT t_a FOREIGN KEY (a_id) REFERENCES a (id));',
+        after: 'CREATE TABLE a (id bigint PRIMARY KEY); CREATE TABLE t (id int PRIMARY KEY, a_id bigint, KEY by_a (a_id), CONSTRAINT t_a FOREIGN KEY (a_id) REFERENCES a (id));',
+    },
+    {
         name: 'a counter that comes with its key',
         before: 'CREATE TABLE t (id int NOT NULL, n int);',
         after: 'CREATE TABLE t (id int NOT NULL AUTO_INCREMENT, n int, PRIMARY KEY (id));',
+    },
+    {
+        name: 'what MySQL writes down in its own words',
+        before: 'CREATE TABLE names (id int PRIMARY KEY, name varchar(20));',
+        after: `CREATE TABLE names (id int PRIMARY KEY, name varchar(20));
+            CREATE TABLE t (id int PRIMARY KEY, a int, b varchar(9) DEFAULT 'q', c decimal(6, 2) DEFAULT 0, d tinyint(1) NOT NULL DEFAULT 1, e datetime DEFAULT now(), n_id int, \`Order\` int,
+                twice int AS (a * 2) STORED, CONSTRAINT a_ok CHECK (a BETWEEN 1 AND 5 OR a IN (8, 9)), CONSTRAINT b_ok CHECK (b LIKE 'q%' AND lower(b) <> 'z' AND b != 'it''s'),
+                CONSTRAINT t_n FOREIGN KEY (n_id) REFERENCES names (id)) ENGINE=InnoDB;
+            CREATE UNIQUE INDEX t_b ON t (b);
+            CREATE VIEW v AS SELECT t.a, n.name AS label FROM t INNER JOIN names n ON n.id = t.a WHERE t.a > 1 ORDER BY n.name ASC;
+            CREATE FUNCTION add_up(a int, b int) RETURNS int DETERMINISTIC RETURN a + b;
+            CREATE PROCEDURE clear_names() BEGIN DELETE FROM names WHERE id > 5; SELECT 1; END;`,
     },
     {
         name: 'views, triggers and table options',
@@ -77,49 +90,22 @@ const SNAPSHOT = `
     ORDER BY 1, 2`;
 
 describe.skipIf(!process.env.SHED_TEST_MYSQL_URL)('drafted migrations on MySQL', () => {
-    const dialect = getDialect('mysql');
-    let database: Connection;
+    let connection: Connection;
+    const database: TestDatabase = {
+        reset: async () => void (await connection.query(`DROP DATABASE IF EXISTS ${DATABASE}; CREATE DATABASE ${DATABASE}; USE ${DATABASE};`)),
+        run: async (sql) => void (sql.trim() !== '' && (await connection.query(sql))),
+        query: async (sql) => (await connection.query(sql))[0] as unknown[],
+        queryValues: async (sql) => (await connection.query({ sql, rowsAsArray: true }))[0] as unknown[][],
+    };
 
     beforeAll(async () => {
-        database = await createConnection({ uri: process.env.SHED_TEST_MYSQL_URL, multipleStatements: true });
+        connection = await createConnection({ uri: process.env.SHED_TEST_MYSQL_URL, multipleStatements: true });
     });
-    beforeEach(() => reset());
+    beforeEach(() => database.reset());
     afterAll(async () => {
-        await database.query(`DROP DATABASE IF EXISTS ${DATABASE}`);
-        await database.end();
+        await connection.query(`DROP DATABASE IF EXISTS ${DATABASE}`);
+        await connection.end();
     });
 
-    async function reset() {
-        await database.query(`DROP DATABASE IF EXISTS ${DATABASE}; CREATE DATABASE ${DATABASE}; USE ${DATABASE};`);
-    }
-
-    async function run(sql: string) {
-        if (sql.trim() !== '') await database.query(sql);
-    }
-
-    async function snapshot(): Promise<unknown> {
-        return (await database.query(SNAPSHOT))[0];
-    }
-
-    async function snapshotOf(sql: string): Promise<unknown> {
-        await reset();
-        await run(sql);
-        const rows = await snapshot();
-        await reset();
-        return rows;
-    }
-
-    it.each(SCENARIOS)('$name', async ({ before, after, answers = {} }) => {
-        const [expectedBefore, expectedAfter] = [await snapshotOf(before), await snapshotOf(after)];
-        expect(expectedAfter).not.toEqual(expectedBefore);
-        const { up, down, questions } = draftMigration(readSchema(before, dialect), readSchema(after, dialect), answers, dialect);
-        expect(questions.filter((question) => !question.answer)).toEqual([]);
-        expect([hasOpenTodo(up.sql), hasOpenTodo(down.sql)]).toEqual([false, false]);
-
-        await run(before);
-        await run(up.sql);
-        expect(await snapshot()).toEqual(expectedAfter);
-        await run(down.sql);
-        expect(await snapshot()).toEqual(expectedBefore);
-    });
+    testScenarios('mysql', SCENARIOS, SNAPSHOT, () => database);
 });

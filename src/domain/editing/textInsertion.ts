@@ -1,4 +1,5 @@
 import type { Dialect } from '../dialects/dialect';
+import { splitStatements } from '../reading/statementSplitter';
 import { tokenize } from '../reading/tokenizer';
 import type { Table, TextRange } from '../schema/types';
 import type { SchemaEdit, TextEdit } from './schemaEdit';
@@ -8,23 +9,35 @@ const DEFAULT_INDENT = '    ';
 /** A line that has nothing more after an item than its comma and a comment. */
 const ONLY_COMMA_AND_COMMENT = /^\s*,?\s*(--.*|#.*|\/\*.*\*\/\s*)?$/;
 
-/** Adds a statement at the end of the script, and ends the last one when it has no semicolon yet. */
+/** Adds a statement at the end of the script, and ends the last one when nothing does yet. */
 export function appendStatement(sql: string, statement: string, dialect: Dialect): SchemaEdit {
-    const lastToken = tokenize(sql, dialect.lexicalRules).tokens.at(-1);
-    const edits: TextEdit[] = lastToken && lastToken.value !== ';' ? [{ from: lastToken.end, to: lastToken.end, insert: ';' }] : [];
+    const last = splitStatements(sql, dialect.lexicalRules).statements.at(-1);
+    const isOpen = last !== undefined && tokenize(sql, dialect.lexicalRules).tokens.at(-1)?.end === last.end;
+    const ending = isOpen ? textAfter(dialect.endStatement(last.sql), last.sql) : '';
+    const edits: TextEdit[] = ending === '' ? [] : [{ from: last!.end, to: last!.end, insert: ending }];
     const space = sql.trim() === '' || sql.endsWith('\n\n') ? '' : sql.endsWith('\n') ? '\n' : '\n\n';
-    edits.push({ from: sql.length, to: sql.length, insert: `${space}${statement}\n` });
+    const ended = dialect.endStatement(statement);
+    edits.push({ from: sql.length, to: sql.length, insert: `${space}${ended}\n` });
 
-    const start = sql.length + (edits.length - 1) + space.length;
+    const start = sql.length + ending.length + space.length + ended.indexOf(statement);
     return { edits, select: { start, end: start + statement.length } };
 }
 
+/** Adds an item to a CREATE TABLE before the first one. */
+export function insertFirstTableItem(sql: string, first: TextRange, item: string): SchemaEdit {
+    const indent = sql.slice(sql.lastIndexOf('\n', first.start - 1) + 1, first.start);
+    const insert = `${item},${indent.trim() === '' ? `\n${indent}` : ' '}`;
+    return { edits: [{ from: first.start, to: first.start, insert }], select: { start: first.start, end: first.start + item.length } };
+}
+
+const textAfter = (text: string, part: string): string => text.slice(text.indexOf(part) + part.length);
+
 /**
- * Adds an item to a CREATE TABLE, after its last column or after everything in it. It takes over the indent of the line
- * before it, and a comment at the end of that line stays there.
+ * Adds an item to a CREATE TABLE: after its last column, after everything in it, or after the item that is given. It takes over the
+ * indent of the line before it, and a comment at the end of that line stays there.
  */
-export function insertTableItem(sql: string, table: Table, item: string, place: 'afterColumns' | 'atEnd'): SchemaEdit {
-    const previous = lastItem(table, place) ?? lastItem(table, 'atEnd');
+export function insertTableItem(sql: string, table: Table, item: string, place: 'afterColumns' | 'atEnd' | TextRange): SchemaEdit {
+    const previous = typeof place === 'object' ? place : (lastItem(table, place) ?? lastItem(table, 'atEnd'));
     if (!previous) {
         const { start, end } = table.bodyRange;
         const at = start + 1 + DEFAULT_INDENT.length;

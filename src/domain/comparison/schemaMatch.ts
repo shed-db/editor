@@ -1,5 +1,6 @@
+import { displayName } from '../schema/queries';
 import type { Column, Schema, Table } from '../schema/types';
-import { columnQuestionId, findRenamedColumns, findRenamedTables, tableQuestionId, type RenameAnswers, type RenameQuestion } from './renames';
+import { columnQuestionId, findRenamedColumns, findRenamedTables, tableQuestionId, type Rename, type RenameAnswers, type RenameQuestion } from './renames';
 
 export interface ColumnMatch {
     before: Column;
@@ -28,9 +29,10 @@ export interface SchemaMatch {
 
 /**
  * Pairs two versions of a schema up by name. SQL does not say whether a name that is gone was renamed or removed, so each
- * likely pair is a question for the user. Until it is answered the pair counts as a rename that is not confirmed.
+ * likely pair is a question for the user. Until it is answered the pair counts as a rename that is not confirmed. What is
+ * already known to be renamed is no question.
  */
-export function matchSchemas(before: Schema, after: Schema, answers: RenameAnswers): { match: SchemaMatch; questions: RenameQuestion[] } {
+export function matchSchemas(before: Schema, after: Schema, answers: RenameAnswers, known: readonly Rename[] = []): { match: SchemaMatch; questions: RenameQuestion[] } {
     const questions: RenameQuestion[] = [];
     /** Asks about a pair, and says what it counts as: undefined when the user said it is not a rename. */
     const ask = (question: Omit<RenameQuestion, 'answer'>): { isConfirmed: boolean } | undefined => {
@@ -45,12 +47,17 @@ export function matchSchemas(before: Schema, after: Schema, answers: RenameAnswe
     const pair = (from: Table, to: Table, rename?: { isConfirmed: boolean }) => {
         unmatchedBefore.delete(from.name.key);
         unmatchedAfter.delete(to.name.key);
-        tables.push({ before: from, after: to, rename, ...matchColumns(from, to, ask) });
+        tables.push({ before: from, after: to, rename, ...matchColumns(from, to, ask, known) });
     };
 
     for (const table of after.tables) {
         const same = unmatchedBefore.get(table.name.key);
         if (same) pair(same, table);
+    }
+    for (const rename of known.filter(({ kind }) => kind === 'table')) {
+        const from = [...unmatchedBefore.values()].find((table) => displayName(table.name) === rename.from);
+        const to = [...unmatchedAfter.values()].find((table) => displayName(table.name) === rename.to);
+        if (from && to) pair(from, to, { isConfirmed: true });
     }
     for (const { from, to } of findRenamedTables([...unmatchedBefore.values()], [...unmatchedAfter.values()])) {
         const rename = ask({ id: tableQuestionId(from, to), kind: 'table', fromName: from.name.sql, toName: to.name.sql });
@@ -61,16 +68,23 @@ export function matchSchemas(before: Schema, after: Schema, answers: RenameAnswe
 
 type AskRename = (question: Omit<RenameQuestion, 'answer'>) => { isConfirmed: boolean } | undefined;
 
-function matchColumns(before: Table, after: Table, ask: AskRename): Pick<TableMatch, 'columns' | 'addedColumns' | 'removedColumns'> {
+function matchColumns(before: Table, after: Table, ask: AskRename, known: readonly Rename[]): Pick<TableMatch, 'columns' | 'addedColumns' | 'removedColumns'> {
     const removed = new Set(before.columns.filter((column) => !after.columns.some((other) => other.key === column.key)));
     const added = new Set(after.columns.filter((column) => !before.columns.some((other) => other.key === column.key)));
     const renames = new Map<Column, ColumnMatch>();
-    for (const { from, to } of findRenamedColumns(before, after, [...removed], [...added])) {
-        const rename = ask({ id: columnQuestionId(after, from, to), kind: 'column', tableName: after.name.sql, fromName: from.sql, toName: to.sql });
-        if (!rename) continue;
+    const pair = (from: Column, to: Column, rename: { isConfirmed: boolean }) => {
         removed.delete(from);
         added.delete(to);
         renames.set(to, { before: from, after: to, rename });
+    };
+    for (const rename of known.filter(({ kind, table }) => kind === 'column' && table === displayName(after.name))) {
+        const from = [...removed].find(({ name }) => name === rename.from);
+        const to = [...added].find(({ name }) => name === rename.to);
+        if (from && to) pair(from, to, { isConfirmed: true });
+    }
+    for (const { from, to } of findRenamedColumns(before, after, [...removed], [...added])) {
+        const rename = ask({ id: columnQuestionId(after, from, to), kind: 'column', tableName: after.name.sql, fromName: from.sql, toName: to.sql });
+        if (rename) pair(from, to, rename);
     }
 
     const columns = after.columns.flatMap((column): ColumnMatch[] => {

@@ -90,3 +90,131 @@ SELECT order_id, sum(total) AS total
 FROM order_items
 GROUP BY order_id;
 `;
+
+export const SQLITE_SHOP = `-- Who can sign in.
+CREATE TABLE users (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    email       TEXT NOT NULL COLLATE NOCASE,   -- unique among those that are not deleted
+    role        TEXT NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff')),
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at  TEXT
+);
+
+CREATE UNIQUE INDEX users_email_unique ON users (email) WHERE deleted_at IS NULL;
+
+CREATE TABLE products (
+    id     INTEGER PRIMARY KEY,
+    name   TEXT NOT NULL,
+    price  NUMERIC NOT NULL CHECK (price >= 0)
+);
+
+CREATE TABLE orders (
+    id         INTEGER PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users (id),
+    placed_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    note       TEXT
+);
+
+CREATE INDEX orders_by_user ON orders (user_id);
+
+CREATE TABLE order_items (
+    order_id    INTEGER NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+    product_id  INTEGER NOT NULL REFERENCES products (id),
+    quantity    INTEGER NOT NULL DEFAULT 1,
+    unit_price  NUMERIC NOT NULL,
+    total       NUMERIC GENERATED ALWAYS AS (quantity * unit_price) STORED,
+    PRIMARY KEY (order_id, product_id)
+) WITHOUT ROWID;
+
+CREATE VIEW order_totals AS
+SELECT order_id, sum(total) AS total
+FROM order_items
+GROUP BY order_id;
+`;
+
+export const MSSQL_SHOP = `-- Who can sign in.
+CREATE TABLE users (
+    id          bigint IDENTITY(1,1) PRIMARY KEY,
+    email       nvarchar(255) NOT NULL,          -- unique among those that are not deleted
+    role        varchar(20) NOT NULL DEFAULT 'customer' CHECK (role IN ('customer', 'staff')),
+    created_at  datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    deleted_at  datetime2
+);
+
+CREATE UNIQUE INDEX users_email_unique ON users (email) WHERE deleted_at IS NULL;
+
+CREATE TABLE products (
+    id     bigint IDENTITY(1,1) PRIMARY KEY,
+    name   nvarchar(200) NOT NULL,
+    price  decimal(10, 2) NOT NULL CONSTRAINT price_not_negative CHECK (price >= 0)
+);
+
+CREATE TABLE orders (
+    id         bigint IDENTITY(1,1) PRIMARY KEY,
+    user_id    bigint NOT NULL REFERENCES users (id),
+    placed_at  datetime2 NOT NULL DEFAULT SYSUTCDATETIME(),
+    note       nvarchar(max),
+    INDEX orders_by_user (user_id)
+);
+
+CREATE TABLE order_items (
+    order_id    bigint NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+    product_id  bigint NOT NULL REFERENCES products (id),
+    quantity    int NOT NULL DEFAULT 1,
+    unit_price  decimal(10, 2) NOT NULL,
+    total       AS (quantity * unit_price) PERSISTED,
+    PRIMARY KEY (order_id, product_id)
+);
+GO
+
+CREATE VIEW order_totals AS
+SELECT order_id, sum(total) AS total
+FROM order_items
+GROUP BY order_id;
+`;
+
+export const ORACLE_SHOP = `-- Who can sign in.
+CREATE TABLE users (
+    id          NUMBER(19) GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    email       VARCHAR2(255) NOT NULL,          -- unique without case, see the index below
+    role        VARCHAR2(20) DEFAULT 'customer' NOT NULL CHECK (role IN ('customer', 'staff')),
+    created_at  TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL,
+    deleted_at  TIMESTAMP
+);
+
+CREATE UNIQUE INDEX users_email_unique ON users (LOWER(email));
+
+CREATE TABLE products (
+    id     NUMBER(19) GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    name   VARCHAR2(200) NOT NULL,
+    price  NUMBER(10, 2) NOT NULL CONSTRAINT price_not_negative CHECK (price >= 0)
+);
+
+CREATE TABLE orders (
+    id         NUMBER(19) GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id    NUMBER(19) NOT NULL REFERENCES users (id),
+    placed_at  TIMESTAMP DEFAULT SYSTIMESTAMP NOT NULL,
+    note       CLOB
+);
+
+CREATE TABLE order_items (
+    order_id    NUMBER(19) NOT NULL REFERENCES orders (id) ON DELETE CASCADE,
+    product_id  NUMBER(19) NOT NULL REFERENCES products (id),
+    quantity    NUMBER(10) DEFAULT 1 NOT NULL,
+    unit_price  NUMBER(10, 2) NOT NULL,
+    total       NUMBER GENERATED ALWAYS AS (quantity * unit_price) VIRTUAL,
+    PRIMARY KEY (order_id, product_id)
+);
+
+CREATE VIEW order_totals AS
+SELECT order_id, SUM(total) AS total
+FROM order_items
+GROUP BY order_id;
+
+CREATE OR REPLACE TRIGGER users_lower_email
+BEFORE INSERT OR UPDATE ON users FOR EACH ROW
+BEGIN
+    :NEW.email := LOWER(:NEW.email);
+END;
+/
+`;

@@ -29,12 +29,45 @@ describe('splitStatements', () => {
         expect(texts(sql, 'mysql')).toEqual(['CREATE PROCEDURE p() BEGIN SELECT 1; SELECT 2; END', 'SELECT 3']);
     });
 
+    it('reads what each database quotes and comments in its own way', () => {
+        expect(texts("# a; b\nSELECT 1; SELECT 'it\\'s; fine'; SELECT `a;b`", 'mysql')).toEqual(['SELECT 1', "SELECT 'it\\'s; fine'", 'SELECT `a;b`']);
+        expect(texts('/* a /* ; */ ; */ SELECT $1; SELECT a$b; SELECT $a$ x $$ ; $$ y $a$')).toEqual(['SELECT $1', 'SELECT a$b', 'SELECT $a$ x $$ ; $$ y $a$']);
+        expect(texts('SELECT [a]]b;c]; SELECT 2', 'mssql')).toEqual(['SELECT [a]]b;c]', 'SELECT 2']);
+        expect(texts('CREATE TEMP TRIGGER IF NOT EXISTS t AFTER INSERT ON a BEGIN SELECT 1; SELECT 2; END; BEGIN TRANSACTION; COMMIT; -- done', 'sqlite')).toEqual([
+            'CREATE TEMP TRIGGER IF NOT EXISTS t AFTER INSERT ON a BEGIN SELECT 1; SELECT 2; END',
+            'BEGIN TRANSACTION',
+            'COMMIT',
+        ]);
+    });
+
     it('does not let a statement that is still being typed swallow the ones below it', () => {
         const { statements } = split('CREATE TABLE a (\n  id int\n\nCREATE TABLE b (id int);');
-        expect(statements.map(({ sql, isMissingTerminator }) => [sql, isMissingTerminator])).toEqual([
-            ['CREATE TABLE a (\n  id int', true],
-            ['CREATE TABLE b (id int)', false],
+        expect(statements.map(({ sql, missingTerminator }) => [sql, missingTerminator])).toEqual([
+            ['CREATE TABLE a (\n  id int', ';'],
+            ['CREATE TABLE b (id int)', undefined],
         ]);
+    });
+
+    it('tells one more change of an ALTER TABLE from a new statement', () => {
+        const alter = 'ALTER TABLE a\nALTER COLUMN b TYPE text,\nALTER c SET NOT NULL';
+        expect(texts(`${alter};\nALTER TABLE a DROP d`)).toEqual([alter, 'ALTER TABLE a DROP d']);
+        expect(texts('ALTER TABLE a DROP b\nALTER TABLE a DROP c;')).toEqual(['ALTER TABLE a DROP b', 'ALTER TABLE a DROP c']);
+    });
+
+    it('ends a batch at GO in SQL Server, with or without semicolons', () => {
+        const sql = 'CREATE TABLE [a;b] (go int)\nGO\nCREATE TRIGGER t ON x AFTER INSERT AS\nBEGIN TRY BEGIN TRAN; SELECT 1; END TRY BEGIN CATCH THROW; END CATCH\ngo\nSELECT 2;';
+        expect(texts(sql, 'mssql')).toEqual(['CREATE TABLE [a;b] (go int)', 'CREATE TRIGGER t ON x AFTER INSERT AS\nBEGIN TRY BEGIN TRAN; SELECT 1; END TRY BEGIN CATCH THROW; END CATCH', 'SELECT 2']);
+    });
+
+    it('keeps a PL/SQL routine whole up to the slash', () => {
+        const routine = "CREATE OR REPLACE PROCEDURE p IS\n  n NUMBER := 4 / 2;\nBEGIN\n  t := q'[it's; fine]';\nEND;";
+        expect(texts(`${routine}\n/\nCREATE TABLE a (event DATE);\nCREATE TYPE BODY b AS MEMBER PROCEDURE p IS BEGIN NULL; END; END;\n/`, 'oracle')).toEqual([
+            routine,
+            'CREATE TABLE a (event DATE)',
+            'CREATE TYPE BODY b AS MEMBER PROCEDURE p IS BEGIN NULL; END; END;',
+        ]);
+        const { statements } = split(`${routine}\nCREATE TABLE a (id NUMBER);`, 'oracle');
+        expect(statements.map(({ sql, missingTerminator }) => [sql, missingTerminator])).toEqual([[routine, '/'], ['CREATE TABLE a (id NUMBER)', undefined]]);
     });
 
     it('says what is left open', () => {

@@ -14,7 +14,7 @@ export function addTable(sql: string, schema: Schema, dialect: Dialect): SchemaE
     let name = NEW_TABLE_NAME;
     for (let number = 2; findTable(schema, name); number++) name = `${NEW_TABLE_NAME}_${number}`;
     const opening = 'CREATE TABLE ';
-    const edit = appendStatement(sql, `${opening}${name} (\n    ${dialect.newIdColumn}\n);`, dialect);
+    const edit = appendStatement(sql, `${opening}${name} (\n    ${dialect.newIdColumn}\n)`, dialect);
     // The name is what the user changes first.
     const start = edit.select.start + opening.length;
     return { ...edit, select: { start, end: start + name.length } };
@@ -43,7 +43,7 @@ export function addForeignKey(sql: string, schema: Schema, { from, to }: NewFore
 
     const definition = `FOREIGN KEY (${column.sql}) REFERENCES ${target.name.sql} (${targetColumn.sql})`;
     // A script runs from the top, so a table cannot refer to one that is created further down.
-    return target.range.start <= table.range.start
+    return target.range.start <= table.range.start || !dialect.grammar.canAddForeignKeys
         ? insertTableItem(sql, table, definition, 'atEnd')
-        : appendStatement(sql, `ALTER TABLE ${table.name.sql} ADD ${definition};`, dialect);
+        : appendStatement(sql, `ALTER TABLE ${table.name.sql} ADD ${definition}`, dialect);
 }

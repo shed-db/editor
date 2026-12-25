@@ -37,7 +37,7 @@ describe('architecture', () => {
     it('keeps what is true of one database in the folder of that database', () => {
         const wrong = files
             .filter(({ file }) => !file.startsWith('domain/dialects/'))
-            .flatMap(({ file, imports }) => imports.filter((target) => /dialects\/(postgresql|mysql)/.test(target)).map((target) => `${file} imports ${target}`));
+            .flatMap(({ file, imports }) => imports.filter((target) => /dialects\/(postgresql|mysql|sqlite|mssql|oracle)/.test(target)).map((target) => `${file} imports ${target}`));
         expect(wrong).toEqual([]);
     });
 });
