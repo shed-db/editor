@@ -1,0 +1,50 @@
+{
+  "name": "shed-editor",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SQL-first schema editor: your SQL is the schema, the diagram and the migration are read from it",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles/editor.css"
+  },
+  "scripts": {
+    "dev": "vite --port 3100",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --project unit",
+    "test:databases": "vitest run --project databases",
+    "check": "npm run typecheck && npm test"
+  },
+  "peerDependencies": {
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6.8.0",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.11.0",
+    "@codemirror/lint": "^6.9.8",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.5",
+    "@lezer/highlight": "^1.2.1",
+    "@xyflow/react": "^12.11.6",
+    "codemirror": "^6.0.2",
+    "lucide-react": "^0.546.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@tailwindcss/vite": "^4.1.14",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.0.4",
+    "mysql2": "^3.27.0",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "tailwindcss": "^4.1.14",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.3",
+    "vitest": "^5.1.0"
+  }
+}

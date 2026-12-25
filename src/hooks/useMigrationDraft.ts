@@ -1,0 +1,88 @@
+import { useCallback, useMemo, useState } from 'react';
+import type { RenameAnswer, RenameAnswers, RenameQuestion } from '../domain/comparison/renames';
+import type { Dialect } from '../domain/dialects';
+import { draftMigration } from '../domain/migration/migrationDraft';
+import { hasOpenTodo } from '../domain/migration/migrationScript';
+import type { MigrationStep } from '../domain/migration/migrationStep';
+import { readSchema } from '../domain/reading/schemaReader';
+import type { Schema } from '../domain/schema/types';
+
+/** Up takes the database to the new schema, Down takes it back. */
+export type Direction = 'up' | 'down';
+
+export interface MigrationScriptState {
+    /** The script to run: the draft, or what the user made of it. */
+    sql: string;
+    /** The steps of the draft, for what there is to say about them. */
+    draftSteps: MigrationStep[];
+    isEdited: boolean;
+    /** The user edited an earlier draft, and the schema has changed since. */
+    isOutdated: boolean;
+    hasOpenTodo: boolean;
+}
+
+export interface MigrationDraftState {
+    questions: RenameQuestion[];
+    scripts: Record<Direction, MigrationScriptState>;
+    answer(questionId: string, answer: RenameAnswer): void;
+    edit(direction: Direction, sql: string): void;
+    /** Gives up the user's version for the draft. */
+    useDraft(direction: Direction): void;
+    /** Keeps the user's version although there is a newer draft. */
+    keepEdited(direction: Direction): void;
+}
+
+interface EditedScript {
+    sql: string;
+    /** The draft that was on screen when the user edited it, to tell when there is another. */
+    basedOn: string;
+}
+
+interface UserInput {
+    baselineSql: string;
+    answers: RenameAnswers;
+    edited: Partial<Record<Direction, EditedScript>>;
+}
+
+/**
+ * Drafts the migration from the saved schema to the current one, again after every change. A script the user has edited is
+ * theirs: a new draft never replaces it by itself.
+ */
+export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema: Schema): MigrationDraftState {
+    const [input, setInput] = useState<UserInput>({ baselineSql, answers: {}, edited: {} });
+    // Answers and edits are about one migration, so they go when the next one starts.
+    if (input.baselineSql !== baselineSql) setInput({ baselineSql, answers: {}, edited: {} });
+
+    const baseline = useMemo(() => readSchema(baselineSql, dialect), [baselineSql, dialect]);
+    const draft = useMemo(() => draftMigration(baseline, schema, input.answers, dialect), [baseline, schema, input.answers, dialect]);
+    const drafts = useMemo(() => ({ up: draft.up.sql, down: draft.down.sql }), [draft]);
+
+    const setEdited = useCallback(
+        (direction: Direction, edited: EditedScript | undefined) => setInput((previous) => ({ ...previous, edited: { ...previous.edited, [direction]: edited } })),
+        []
+    );
+
+    const scriptOf = (direction: Direction): MigrationScriptState => {
+        const edited = input.edited[direction];
+        const sql = edited?.sql ?? drafts[direction];
+        return {
+            sql,
+            draftSteps: draft[direction].steps,
+            isEdited: edited !== undefined,
+            isOutdated: edited !== undefined && edited.basedOn !== drafts[direction],
+            hasOpenTodo: hasOpenTodo(sql),
+        };
+    };
+
+    return {
+        questions: draft.questions,
+        scripts: { up: scriptOf('up'), down: scriptOf('down') },
+        answer: (questionId, answer) => setInput((previous) => ({ ...previous, answers: { ...previous.answers, [questionId]: answer } })),
+        edit: (direction, sql) => {
+            if (sql === drafts[direction]) setEdited(direction, undefined);
+            else setEdited(direction, { sql, basedOn: input.edited[direction]?.basedOn ?? drafts[direction] });
+        },
+        useDraft: (direction) => setEdited(direction, undefined),
+        keepEdited: (direction) => setEdited(direction, { sql: scriptOf(direction).sql, basedOn: drafts[direction] }),
+    };
+}

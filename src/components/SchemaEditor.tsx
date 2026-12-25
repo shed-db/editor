@@ -1,0 +1,132 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { getDialect, type DialectId } from '../domain/dialects';
+import { addColumn, addForeignKey, addTable } from '../domain/editing/diagramEdits';
+import type { SchemaEdit } from '../domain/editing/schemaEdit';
+import { readSchema } from '../domain/reading/schemaReader';
+import type { TextRange } from '../domain/schema/types';
+import { useMigrationDraft } from '../hooks/useMigrationDraft';
+import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
+import { DiagramPanel } from './diagram/DiagramPanel';
+import { MigrationPanel } from './migration/MigrationPanel';
+import { SchemaStatusBar } from './sql/SchemaStatusBar';
+import { SqlTextEditor, type SqlTextEditorHandle } from './sql/SqlTextEditor';
+import { SplitPane } from './ui/SplitPane';
+import { Tabs, type Tab } from './ui/Tabs';
+
+export interface SchemaEditorChange {
+    /** What to save. */
+    document: SchemaDocument;
+    migration: {
+        upSql: string;
+        downSql: string;
+        /** False while a script has a part left to the user, or the SQL ends in an open quote. */
+        isReady: boolean;
+    };
+}
+
+export interface SchemaEditorProps {
+    dialect: DialectId;
+    /** What the editor starts with. Give the editor another `key` to open another schema. */
+    initialDocument: SchemaDocument;
+    /** The schema as it was last saved: what the migration starts from. Empty for a new one. */
+    baselineSql: string;
+    onChange?(change: SchemaEditorChange): void;
+}
+
+type TabId = 'schema' | 'up' | 'down';
+
+/** The schema editor: the SQL on the left, the diagram drawn from it on the right, and the migration it leads to. */
+export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql, onChange }: SchemaEditorProps) {
+    const dialect = getDialect(dialectId);
+    const document = useSchemaDocument(dialect, initialDocument);
+    const migration = useMigrationDraft(dialect, baselineSql, document.schema);
+    const [tab, setTab] = useState<TabId>('schema');
+    const [cursor, setCursor] = useState(0);
+    const sqlEditor = useRef<SqlTextEditorHandle>(null);
+
+    const { schemaSql, layout, schema, isUnfinished } = document;
+    const { up, down } = migration.scripts;
+    const isReady = !up.hasOpenTodo && !down.hasOpenTodo && !isUnfinished;
+    const notifyChange = useRef(onChange);
+    notifyChange.current = onChange;
+    useEffect(() => {
+        notifyChange.current?.({ document: { schemaSql, layout }, migration: { upSql: up.sql, downSql: down.sql, isReady } });
+    }, [schemaSql, layout, up.sql, down.sql, isReady]);
+
+    const activeTableId = useMemo(() => schema.tables.find(({ range }) => cursor >= range.start && cursor <= range.end)?.name.key, [schema, cursor]);
+
+    /** The SQL has to be on screen before it can take the focus or scroll, so the tab changes at once. */
+    const showSchemaSql = useCallback(() => {
+        flushSync(() => setTab('schema'));
+        return sqlEditor.current!;
+    }, []);
+    const reveal = useCallback((range: TextRange) => showSchemaSql().reveal(range), [showSchemaSql]);
+
+    /** Makes a change from the diagram in the SQL. It is worked out on the text of this moment, which may not have been read yet. */
+    const latestSql = useRef(schemaSql);
+    latestSql.current = schemaSql;
+    const change = useCallback(
+        (makeEdit: (sql: string, schema: ReturnType<typeof readSchema>) => SchemaEdit | undefined): boolean => {
+            const edit = makeEdit(latestSql.current, readSchema(latestSql.current, dialect));
+            if (!edit) return false;
+            showSchemaSql().apply(edit);
+            return true;
+        },
+        [dialect, showSchemaSql]
+    );
+    const addColumnTo = useCallback((tableId: string, definition: string) => change((sql, current) => addColumn(sql, current, tableId, definition, dialect)), [change, dialect]);
+
+    const openQuestions = migration.questions.filter((question) => !question.answer).length;
+    const attentionFor = (hasTodo: boolean) => (openQuestions > 0 ? 'Asks about a rename' : hasTodo ? 'Has a part left for you' : undefined);
+    const tabs: Tab<TabId>[] = [
+        { id: 'schema', label: 'Schema' },
+        { id: 'up', label: 'Migration up', attention: attentionFor(up.hasOpenTodo) },
+        { id: 'down', label: 'Migration down', attention: attentionFor(down.hasOpenTodo) },
+    ];
+
+    return (
+        <div className="shed-editor h-full min-h-0 bg-background text-foreground">
+            <SplitPane
+                left={
+                    <div className="flex h-full min-h-0 flex-col">
+                        <Tabs tabs={tabs} active={tab} onChange={(id) => setTab(id)} />
+                        {/* Stays there behind the other tabs, so its undo history does too. */}
+                        <div className={tab === 'schema' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+                            <div className="min-h-0 flex-1">
+                                <SqlTextEditor
+                                    ref={sqlEditor}
+                                    label="Schema SQL"
+                                    dialectId={dialectId}
+                                    value={schemaSql}
+                                    onChange={document.changeSql}
+                                    onCursorMove={setCursor}
+                                    problems={document.problems}
+                                />
+                            </div>
+                            <SchemaStatusBar schema={schema} problems={document.problems} isUnfinished={isUnfinished} onShowProblem={(problem) => reveal(problem.range)} />
+                        </div>
+                        {tab !== 'schema' && (
+                            <div className="min-h-0 flex-1">
+                                <MigrationPanel key={tab} direction={tab} migration={migration} dialectId={dialectId} />
+                            </div>
+                        )}
+                    </div>
+                }
+                right={
+                    <DiagramPanel
+                        schema={schema}
+                        layout={layout}
+                        activeTableId={activeTableId}
+                        reveal={reveal}
+                        addColumn={addColumnTo}
+                        onMove={document.moveTables}
+                        onArrange={document.arrange}
+                        onAddTable={() => change((sql, current) => addTable(sql, current, dialect))}
+                        onAddForeignKey={(foreignKey) => change((sql, current) => addForeignKey(sql, current, foreignKey, dialect))}
+                    />
+                }
+            />
+        </div>
+    );
+}

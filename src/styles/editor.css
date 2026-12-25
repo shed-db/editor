@@ -1,0 +1,30 @@
+/*
+ * What the editor needs next to the utility classes of the app it is in. Colours come from the theme of the app
+ * (--background, --foreground, --card, --muted, --border, --primary, --destructive), so it follows light and dark.
+ */
+@import '@xyflow/react/dist/style.css';
+
+.shed-editor {
+    --sql-keyword: color-mix(in oklab, #7c3aed 80%, var(--foreground));
+    --sql-type: color-mix(in oklab, #0284c7 85%, var(--foreground));
+    --sql-string: color-mix(in oklab, #059669 85%, var(--foreground));
+    --sql-number: color-mix(in oklab, #d97706 85%, var(--foreground));
+    --sql-comment: var(--muted-foreground);
+    --note-warning: #d97706;
+}
+
+.shed-editor .react-flow {
+    --xy-background-color: var(--background);
+    --xy-background-pattern-dots-color: var(--border);
+    --xy-controls-button-background-color: var(--card);
+    --xy-controls-button-background-color-hover: var(--muted);
+    --xy-controls-button-color: var(--foreground);
+    --xy-controls-button-color-hover: var(--foreground);
+    --xy-controls-button-border-color: var(--border);
+    --xy-attribution-background-color: transparent;
+    --xy-connectionline-stroke: var(--primary);
+}
+
+.shed-editor .react-flow__attribution a {
+    color: var(--muted-foreground);
+}
