@@ -23,6 +23,7 @@ It knows PostgreSQL and MySQL. It does not log in, save or sync: the app around 
 | Folder | What belongs there | May import |
 |---|---|---|
 | `src/index.ts` | What an app may use. Nothing deeper is imported from outside | everything |
+| `src/schema.ts` | The same for code that draws nothing: reading a script, without React | `domain` |
 | `src/components/` | What is drawn. A component renders and passes on what the user does | `hooks`, `domain`, `utils` |
 | `src/hooks/` | State: the open document, the migration being drafted | `domain`, `utils` |
 | `src/domain/` | The rules, as plain functions: no React, no packages, no input or output | `utils` |
@@ -55,6 +56,7 @@ import { SchemaEditor } from 'shed-editor';
     dialect="postgresql"
     initialDocument={{ schemaSql, layout }}
     baselineSql={lastSavedSchemaSql} // what the migration starts from
+    savedMigration={{ upSql, downSql, renames }} // only to go on with a migration that was saved
     onChange={({ document, migration }) => { /* save when the user asks */ }}
 />
 ```

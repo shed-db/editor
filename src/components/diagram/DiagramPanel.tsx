@@ -78,7 +78,7 @@ export function DiagramPanel({ ref, schema, layout, activeTableId, reveal, addCo
                     edgeTypes={EDGE_TYPES}
                     onNodesChange={onNodesChange}
                     onNodeDragStop={(_, __, moved) => onMove(Object.fromEntries(moved.map((node) => [node.id, node.position])))}
-                    onEdgeClick={(_, edge) => edge.data && reveal(edge.data.relation.range)}
+                    onEdgeClick={(_, edge: RelationLineType) => edge.data && reveal(edge.data.relation.range)}
                     onConnect={connect}
                     isValidConnection={canConnect}
                     deleteKeyCode={null}

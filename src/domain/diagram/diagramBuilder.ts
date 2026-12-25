@@ -1,4 +1,4 @@
-import { findColumn, findTable, foreignKeysOf, isUniqueTogether, primaryKeyOf, targetColumnsOf } from '../schema/queries';
+import { displayName, findColumn, findTable, foreignKeysOf, isUniqueTogether, primaryKeyOf, targetColumnsOf } from '../schema/queries';
 import type { Schema, Table } from '../schema/types';
 import type { Diagram, DiagramRelation, DiagramTable } from './types';
 
@@ -11,7 +11,7 @@ function drawTable(table: Table): DiagramTable {
     const primaryKeyColumns = primaryKeyOf(table)?.columns ?? [];
     return {
         id: table.name.key,
-        title: table.name.schemaName ? `${table.name.schemaName}.${table.name.name}` : table.name.name,
+        title: displayName(table.name),
         range: table.range,
         columns: table.columns.map((column) => ({
             key: column.key,

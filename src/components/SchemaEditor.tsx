@@ -5,7 +5,8 @@ import { addColumn, addForeignKey, addTable } from '../domain/editing/diagramEdi
 import type { SchemaEdit } from '../domain/editing/schemaEdit';
 import { readSchema } from '../domain/reading/schemaReader';
 import type { TextRange } from '../domain/schema/types';
-import { useMigrationDraft } from '../hooks/useMigrationDraft';
+import type { Rename } from '../domain/comparison/confirmedRenames';
+import { useMigrationDraft, type SavedMigration } from '../hooks/useMigrationDraft';
 import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
 import { DiagramPanel, type DiagramPanelHandle } from './diagram/DiagramPanel';
 import { MigrationPanel } from './migration/MigrationPanel';
@@ -20,7 +21,9 @@ export interface SchemaEditorChange {
     migration: {
         upSql: string;
         downSql: string;
-        /** False while a script has a part left to the user, or the SQL ends in an open quote. */
+        /** The tables and columns the user says were renamed. */
+        renames: readonly Rename[];
+        /** False while a script has a part left to the user, the SQL ends in an open quote, or the last keystrokes are not in it yet. */
         isReady: boolean;
     };
 }
@@ -31,30 +34,33 @@ export interface SchemaEditorProps {
     initialDocument: SchemaDocument;
     /** The schema as it was last saved: what the migration starts from. Empty for a new one. */
     baselineSql: string;
+    /** Given when the migration from there was saved before and is opened again. */
+    savedMigration?: SavedMigration;
     onChange?(change: SchemaEditorChange): void;
 }
 
 type TabId = 'schema' | 'up' | 'down';
 
 /** The schema editor: the SQL on the left, the diagram drawn from it on the right, and the migration it leads to. */
-export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql, onChange }: SchemaEditorProps) {
+export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql, savedMigration, onChange }: SchemaEditorProps) {
     const dialect = getDialect(dialectId);
     const diagram = useRef<DiagramPanelHandle>(null);
     const getViewCenter = useCallback(() => diagram.current?.getViewCenter(), []);
     const document = useSchemaDocument(dialect, initialDocument, getViewCenter);
-    const migration = useMigrationDraft(dialect, baselineSql, document.schema);
+    const migration = useMigrationDraft(dialect, baselineSql, document.schema, savedMigration);
     const [tab, setTab] = useState<TabId>('schema');
     const [cursor, setCursor] = useState(0);
     const sqlEditor = useRef<SqlTextEditorHandle>(null);
 
-    const { schemaSql, layout, schema, isUnfinished } = document;
+    const { schemaSql, layout, schema, isUnfinished, isRead } = document;
+    const { renames } = migration;
     const { up, down } = migration.scripts;
-    const isReady = !up.hasOpenTodo && !down.hasOpenTodo && !isUnfinished;
+    const isReady = !up.hasOpenTodo && !down.hasOpenTodo && !isUnfinished && isRead;
     const notifyChange = useRef(onChange);
     notifyChange.current = onChange;
     useEffect(() => {
-        notifyChange.current?.({ document: { schemaSql, layout }, migration: { upSql: up.sql, downSql: down.sql, isReady } });
-    }, [schemaSql, layout, up.sql, down.sql, isReady]);
+        notifyChange.current?.({ document: { schemaSql, layout }, migration: { upSql: up.sql, downSql: down.sql, renames, isReady } });
+    }, [schemaSql, layout, up.sql, down.sql, renames, isReady]);
 
     const activeTableId = useMemo(() => schema.tables.find(({ range }) => cursor >= range.start && cursor <= range.end)?.name.key, [schema, cursor]);
 

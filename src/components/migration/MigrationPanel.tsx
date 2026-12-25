@@ -21,7 +21,7 @@ export function MigrationPanel({ direction, migration, dialectId }: MigrationPan
             {script.isEdited && (
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-xs text-foreground">
                     <p className="min-w-0 flex-1">
-                        {script.isOutdated ? 'The schema changed after you edited this script, so it may miss something.' : 'You edited this script. Shed will not change it.'}
+                        {script.isOutdated ? 'The schema changed after this script was written, so it may miss something.' : 'This is your own version of the script. Shed will not change it.'}
                     </p>
                     {script.isOutdated && <Button onClick={() => migration.keepEdited(direction)}>Keep mine</Button>}
                     <Button onClick={() => migration.useDraft(direction)}>{script.isOutdated ? 'Use the new draft' : 'Back to the draft'}</Button>
@@ -37,7 +37,7 @@ export function MigrationPanel({ direction, migration, dialectId }: MigrationPan
                 />
             </div>
             <div className="flex h-7 shrink-0 items-center border-t border-border bg-card px-3 text-[11px] text-muted-foreground">
-                {script.isEdited ? 'Edited by you' : describeDraft(script.draftSteps)}
+                {script.isEdited ? 'Your own version' : describeDraft(script.draftSteps)}
             </div>
         </div>
     );

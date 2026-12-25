@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
+import { answersFor, type Rename } from '../domain/comparison/confirmedRenames';
 import type { RenameAnswer, RenameAnswers, RenameQuestion } from '../domain/comparison/renames';
 import type { Dialect } from '../domain/dialects';
 import { draftMigration } from '../domain/migration/migrationDraft';
@@ -9,6 +10,13 @@ import type { Schema } from '../domain/schema/types';
 
 /** Up takes the database to the new schema, Down takes it back. */
 export type Direction = 'up' | 'down';
+
+/** A migration as it was saved, to go on with it. */
+export interface SavedMigration {
+    upSql: string;
+    downSql: string;
+    renames: readonly Rename[];
+}
 
 export interface MigrationScriptState {
     /** The script to run: the draft, or what the user made of it. */
@@ -23,6 +31,7 @@ export interface MigrationScriptState {
 
 export interface MigrationDraftState {
     questions: RenameQuestion[];
+    renames: Rename[];
     scripts: Record<Direction, MigrationScriptState>;
     answer(questionId: string, answer: RenameAnswer): void;
     edit(direction: Direction, sql: string): void;
@@ -46,10 +55,10 @@ interface UserInput {
 
 /**
  * Drafts the migration from the saved schema to the current one, again after every change. A script the user has edited is
- * theirs: a new draft never replaces it by itself.
+ * theirs: a new draft never replaces it by itself. A saved script that is not what Shed would draft counts as edited.
  */
-export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema: Schema): MigrationDraftState {
-    const [input, setInput] = useState<UserInput>({ baselineSql, answers: {}, edited: {} });
+export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema: Schema, saved?: SavedMigration): MigrationDraftState {
+    const [input, setInput] = useState<UserInput>(() => (saved ? inputOf(saved, baselineSql, schema, dialect) : { baselineSql, answers: {}, edited: {} }));
     // Answers and edits are about one migration, so they go when the next one starts.
     if (input.baselineSql !== baselineSql) setInput({ baselineSql, answers: {}, edited: {} });
 
@@ -76,6 +85,7 @@ export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema:
 
     return {
         questions: draft.questions,
+        renames: draft.renames,
         scripts: { up: scriptOf('up'), down: scriptOf('down') },
         answer: (questionId, answer) => setInput((previous) => ({ ...previous, answers: { ...previous.answers, [questionId]: answer } })),
         edit: (direction, sql) => {
@@ -85,4 +95,13 @@ export function useMigrationDraft(dialect: Dialect, baselineSql: string, schema:
         useDraft: (direction) => setEdited(direction, undefined),
         keepEdited: (direction) => setEdited(direction, { sql: scriptOf(direction).sql, basedOn: drafts[direction] }),
     };
+}
+
+/** What the user must have said and written for this migration to be saved. */
+function inputOf({ upSql, downSql, renames }: SavedMigration, baselineSql: string, schema: Schema, dialect: Dialect): UserInput {
+    const baseline = readSchema(baselineSql, dialect);
+    const answers = answersFor(renames, baseline, schema);
+    const { up, down } = draftMigration(baseline, schema, answers, dialect);
+    const editedFrom = (draftSql: string, sql: string): EditedScript | undefined => (sql === draftSql ? undefined : { sql, basedOn: draftSql });
+    return { baselineSql, answers, edited: { up: editedFrom(up.sql, upSql), down: editedFrom(down.sql, downSql) } };
 }

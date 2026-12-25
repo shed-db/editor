@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { answersFor } from '../../../../src/domain/comparison/confirmedRenames';
 import type { RenameAnswers } from '../../../../src/domain/comparison/renames';
 import { getDialect, type DialectId } from '../../../../src/domain/dialects';
 import { draftMigration } from '../../../../src/domain/migration/migrationDraft';
@@ -32,6 +33,17 @@ describe('draftMigration', () => {
         expect(statements(up)).toEqual(['ALTER TABLE users ADD COLUMN Age int CHECK (age > 0);', 'CREATE TABLE  pets (id   int);']);
         expect(statements(down)).toEqual(['DROP TABLE pets;', 'ALTER TABLE users DROP COLUMN Age;']);
         expect(down.sql).toContain('-- DATA LOSS: Deletes pets and every row in it.');
+    });
+
+    it('finds the answers again that led to a saved migration', () => {
+        const [before, after] = ['CREATE TABLE a (id int, mail text, n int);', 'CREATE TABLE b (id int, email text, n int);'];
+        const [from, to] = [before, after].map((sql) => readSchema(sql, getDialect('postgresql')));
+        const answers: RenameAnswers = { 'table a -> b': 'renamed', 'column b: mail -> email': 'renamed' };
+        const { renames, up } = draft(before, after, { answers });
+        expect(renames).toEqual([{ kind: 'table', table: 'b', from: 'a', to: 'b' }, { kind: 'column', table: 'b', from: 'mail', to: 'email' }]);
+        expect(answersFor(renames, from, to)).toEqual(answers);
+        expect(draft(before, after, { answers: answersFor(renames, from, to) }).up.sql).toBe(up.sql);
+        expect(answersFor([], from, to)).toEqual({ 'table a -> b': 'replaced' });
     });
 
     describe('renames', () => {

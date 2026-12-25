@@ -18,6 +18,8 @@ export interface SchemaDocumentState extends SchemaDocument {
     schema: Schema;
     problems: Problem[];
     isUnfinished: boolean;
+    /** False for the moment between typing and reading: the schema is of an earlier text. */
+    isRead: boolean;
     changeSql(sql: string): void;
     moveTables(positions: DiagramLayout): void;
     /** Forgets where the tables stand and arranges them again. */
@@ -60,7 +62,7 @@ export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument, get
     const arrange = useCallback(() => setReading((previous) => ({ ...previous, layout: arrangeTables(buildDiagram(previous.schema)) })), []);
 
     const { schema, problems, isUnfinished, layout } = reading;
-    return { schemaSql, layout, schema, problems, isUnfinished, changeSql: setSchemaSql, moveTables, arrange };
+    return { schemaSql, layout, schema, problems, isUnfinished, isRead: schemaSql === reading.sql, changeSql: setSchemaSql, moveTables, arrange };
 }
 
 function readAgain(previous: Reading, sql: string, dialect: Dialect, viewCenter: Position | undefined): Reading {
