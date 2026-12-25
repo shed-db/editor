@@ -7,7 +7,7 @@ import { readSchema } from '../domain/reading/schemaReader';
 import type { TextRange } from '../domain/schema/types';
 import { useMigrationDraft } from '../hooks/useMigrationDraft';
 import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
-import { DiagramPanel } from './diagram/DiagramPanel';
+import { DiagramPanel, type DiagramPanelHandle } from './diagram/DiagramPanel';
 import { MigrationPanel } from './migration/MigrationPanel';
 import { SchemaStatusBar } from './sql/SchemaStatusBar';
 import { SqlTextEditor, type SqlTextEditorHandle } from './sql/SqlTextEditor';
@@ -39,7 +39,9 @@ type TabId = 'schema' | 'up' | 'down';
 /** The schema editor: the SQL on the left, the diagram drawn from it on the right, and the migration it leads to. */
 export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql, onChange }: SchemaEditorProps) {
     const dialect = getDialect(dialectId);
-    const document = useSchemaDocument(dialect, initialDocument);
+    const diagram = useRef<DiagramPanelHandle>(null);
+    const getViewCenter = useCallback(() => diagram.current?.getViewCenter(), []);
+    const document = useSchemaDocument(dialect, initialDocument, getViewCenter);
     const migration = useMigrationDraft(dialect, baselineSql, document.schema);
     const [tab, setTab] = useState<TabId>('schema');
     const [cursor, setCursor] = useState(0);
@@ -115,6 +117,7 @@ export function SchemaEditor({ dialect: dialectId, initialDocument, baselineSql,
                 }
                 right={
                     <DiagramPanel
+                        ref={diagram}
                         schema={schema}
                         layout={layout}
                         activeTableId={activeTableId}

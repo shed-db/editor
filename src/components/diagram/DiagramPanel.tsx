@@ -1,8 +1,8 @@
 import { Background, Controls, Panel, ReactFlow, ReactFlowProvider, useNodesState, type Connection, type Edge } from '@xyflow/react';
 import { LayoutGrid, Plus } from 'lucide-react';
-import { useCallback, useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from 'react';
 import { buildDiagram } from '../../domain/diagram/diagramBuilder';
-import type { Diagram, DiagramLayout } from '../../domain/diagram/types';
+import type { Diagram, DiagramLayout, Position } from '../../domain/diagram/types';
 import type { NewForeignKey } from '../../domain/editing/diagramEdits';
 import type { Schema } from '../../domain/schema/types';
 import { Button } from '../ui/Button';
@@ -10,11 +10,18 @@ import { DiagramActionsContext, type DiagramActions } from './DiagramActions';
 import { OtherObjects } from './OtherObjects';
 import { RelationLine, type RelationLineType } from './RelationLine';
 import { columnOfEnd, foreignKeyEnd, referencedEnd, TableNode, type TableNodeType } from './TableNode';
+import { useDiagramView } from './useDiagramView';
 
 const NODE_TYPES = { table: TableNode };
 const EDGE_TYPES = { relation: RelationLine };
 
+export interface DiagramPanelHandle {
+    /** The point of the diagram in the middle of the screen. */
+    getViewCenter(): Position | undefined;
+}
+
 interface DiagramPanelProps extends DiagramActions {
+    ref?: Ref<DiagramPanelHandle>;
     schema: Schema;
     layout: DiagramLayout;
     /** The table the cursor is in, in the SQL. */
@@ -26,11 +33,28 @@ interface DiagramPanelProps extends DiagramActions {
 }
 
 /** The diagram of the schema. It shows what the SQL says; everything done on it, other than moving tables, is a change to the SQL. */
-export function DiagramPanel({ schema, layout, activeTableId, reveal, addColumn, onMove, onArrange, onAddTable, onAddForeignKey }: DiagramPanelProps) {
+export function DiagramPanel({ ref, schema, layout, activeTableId, reveal, addColumn, onMove, onArrange, onAddTable, onAddForeignKey }: DiagramPanelProps) {
     const diagram = useMemo(() => buildDiagram(schema), [schema]);
     const edges = useMemo(() => toEdges(diagram, activeTableId), [diagram, activeTableId]);
     const [nodes, setNodes, onNodesChange] = useNodesState<TableNodeType>(toNodes(diagram, layout, activeTableId, []));
     useEffect(() => setNodes((previous) => toNodes(diagram, layout, activeTableId, previous)), [diagram, layout, activeTableId, setNodes]);
+
+    const view = useDiagramView();
+    useImperativeHandle(ref, () => ({ getViewCenter: view.getCenter }), [view.getCenter]);
+
+    /** The diagram as it was when a table was asked for, until that table is there. */
+    const diagramBeforeAdd = useRef<Diagram>(undefined);
+    const askForTable = () => {
+        diagramBeforeAdd.current = diagram;
+        onAddTable();
+    };
+    useEffect(() => {
+        const before = diagramBeforeAdd.current;
+        if (!before || before === diagram) return;
+        diagramBeforeAdd.current = undefined;
+        const added = diagram.tables.find(({ id }) => !before.tables.some((table) => table.id === id));
+        if (added) view.show(added, layout[added.id]);
+    }, [diagram, layout, view.show]);
 
     const actions = useMemo(() => ({ reveal, addColumn }), [reveal, addColumn]);
     const connect = (connection: Connection) => onAddForeignKey(toForeignKey(connection));
@@ -46,6 +70,8 @@ export function DiagramPanel({ schema, layout, activeTableId, reveal, addColumn,
         <DiagramActionsContext value={actions}>
             <ReactFlowProvider>
                 <ReactFlow
+                    ref={view.container}
+                    onInit={view.keepFlow}
                     nodes={nodes}
                     edges={edges}
                     nodeTypes={NODE_TYPES}
@@ -69,7 +95,7 @@ export function DiagramPanel({ schema, layout, activeTableId, reveal, addColumn,
                         <Button onClick={onArrange}>
                             <LayoutGrid className="size-3.5" /> Arrange
                         </Button>
-                        <Button onClick={onAddTable}>
+                        <Button onClick={askForTable}>
                             <Plus className="size-3.5" /> Add table
                         </Button>
                     </Panel>

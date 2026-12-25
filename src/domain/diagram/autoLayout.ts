@@ -62,16 +62,46 @@ function averageParentY(table: DiagramTable, diagram: Diagram, layout: DiagramLa
     return heights.length === 0 ? 0 : heights.reduce((sum, y) => sum + y, 0) / heights.length;
 }
 
-/** A free place for one more table, under or next to the ones that are there. */
-export function findFreePosition(table: DiagramTable, placed: readonly { table: DiagramTable; position: Position }[]): Position {
-    if (placed.length === 0) return { x: 0, y: 0 };
-    const left = Math.min(...placed.map(({ position }) => position.x));
-    const top = Math.min(...placed.map(({ position }) => position.y));
-    const height = tableHeight(table);
+export interface PlacedTable {
+    table: DiagramTable;
+    position: Position;
+}
 
-    for (let x = left; ; x += TABLE_WIDTH + COLUMN_GAP) {
-        const inTheWay = placed.filter(({ position }) => position.x < x + TABLE_WIDTH + ROW_GAP && position.x + TABLE_WIDTH + ROW_GAP > x);
-        const y = Math.max(top, ...inTheWay.map((other) => other.position.y + tableHeight(other.table) + ROW_GAP));
-        if (inTheWay.length === 0 || y + height <= top + MAX_COLUMN_HEIGHT) return { x, y };
+/** The free place for one more table that is closest to having its middle at `center`. */
+export function findFreePosition(table: DiagramTable, placed: readonly PlacedTable[], center: Position): Position {
+    const height = tableHeight(table);
+    const wanted = { x: Math.round(center.x - TABLE_WIDTH / 2), y: Math.round(center.y - height / 2) };
+    // For every table that is there: where this one cannot start, because it would be on it or too close to it.
+    const blocked = placed.map(({ table: other, position: { x, y } }) => ({
+        left: x - TABLE_WIDTH - COLUMN_GAP,
+        right: x + TABLE_WIDTH + COLUMN_GAP,
+        top: y - height - ROW_GAP,
+        bottom: y + tableHeight(other) + ROW_GAP,
+    }));
+    const isFree = (x: number, y: number) => !blocked.some((area) => x > area.left && x < area.right && y > area.top && y < area.bottom);
+
+    // When the wanted place is taken, the closest free one is on the edge of a blocked area.
+    const xs = closestFirst([wanted.x, ...blocked.flatMap(({ left, right }) => [left, right])], wanted.x);
+    const ys = closestFirst([wanted.y, ...blocked.flatMap(({ top, bottom }) => [top, bottom])], wanted.y);
+    let closest: Position = wanted;
+    let shortest = Infinity;
+    for (const x of xs) {
+        if (Math.abs(x - wanted.x) >= shortest) break;
+        for (const y of ys) {
+            const distance = Math.hypot(x - wanted.x, y - wanted.y);
+            if (distance >= shortest) break;
+            if (isFree(x, y)) [closest, shortest] = [{ x, y }, distance];
+        }
     }
+    return closest;
+}
+
+const closestFirst = (values: number[], target: number): number[] => [...new Set(values)].sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+
+/** The middle of the area that the tables take up together. */
+export function middleOf(placed: readonly PlacedTable[]): Position {
+    const lefts = placed.map(({ position }) => position.x);
+    const tops = placed.map(({ position }) => position.y);
+    const bottoms = placed.map(({ table, position }) => position.y + tableHeight(table));
+    return { x: (Math.min(...lefts) + Math.max(...lefts) + TABLE_WIDTH) / 2, y: (Math.min(...tops) + Math.max(...bottoms)) / 2 };
 }

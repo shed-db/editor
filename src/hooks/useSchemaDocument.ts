@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { buildDiagram } from '../domain/diagram/diagramBuilder';
 import { arrangeTables } from '../domain/diagram/autoLayout';
 import { keepLayout } from '../domain/diagram/layoutKeeper';
-import type { DiagramLayout } from '../domain/diagram/types';
+import type { DiagramLayout, Position } from '../domain/diagram/types';
 import type { Dialect } from '../domain/dialects';
 import { readSchema } from '../domain/reading/schemaReader';
 import type { Problem, Schema } from '../domain/schema/types';
@@ -36,8 +36,11 @@ interface Reading {
     layout: DiagramLayout;
 }
 
-/** Holds the SQL and keeps what is read from it, and the layout, in step with it. */
-export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument): SchemaDocumentState {
+/**
+ * Holds the SQL and keeps what is read from it, and the layout, in step with it. `getViewCenter` tells which point of the
+ * diagram the user is looking at, for a new table to go there. It has to stay the same function.
+ */
+export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument, getViewCenter: () => Position | undefined): SchemaDocumentState {
     const [schemaSql, setSchemaSql] = useState(initial.schemaSql);
     const [reading, setReading] = useState<Reading>(() => {
         const schema = readSchema(initial.schemaSql, dialect);
@@ -46,9 +49,12 @@ export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument): Sc
 
     useEffect(() => {
         if (schemaSql === reading.sql) return;
-        const timer = setTimeout(() => setReading((previous) => readAgain(previous, schemaSql, dialect)), READ_DELAY_MS);
+        const timer = setTimeout(() => {
+            const viewCenter = getViewCenter();
+            setReading((previous) => readAgain(previous, schemaSql, dialect, viewCenter));
+        }, READ_DELAY_MS);
         return () => clearTimeout(timer);
-    }, [schemaSql, reading.sql, dialect]);
+    }, [schemaSql, reading.sql, dialect, getViewCenter]);
 
     const moveTables = useCallback((positions: DiagramLayout) => setReading((previous) => ({ ...previous, layout: { ...previous.layout, ...positions } })), []);
     const arrange = useCallback(() => setReading((previous) => ({ ...previous, layout: arrangeTables(buildDiagram(previous.schema)) })), []);
@@ -57,10 +63,10 @@ export function useSchemaDocument(dialect: Dialect, initial: SchemaDocument): Sc
     return { schemaSql, layout, schema, problems, isUnfinished, changeSql: setSchemaSql, moveTables, arrange };
 }
 
-function readAgain(previous: Reading, sql: string, dialect: Dialect): Reading {
+function readAgain(previous: Reading, sql: string, dialect: Dialect, viewCenter: Position | undefined): Reading {
     const schema = readSchema(sql, dialect);
     const { problems, isUnfinished } = schema;
     // What follows an open quote cannot be read, so its tables would vanish for as long as the quote is being typed.
     if (isUnfinished) return { ...previous, sql, problems, isUnfinished };
-    return { sql, schema, problems, isUnfinished, layout: keepLayout(previous.layout, previous.schema, schema) };
+    return { sql, schema, problems, isUnfinished, layout: keepLayout(previous.layout, previous.schema, schema, viewCenter) };
 }

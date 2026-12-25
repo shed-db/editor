@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrangeTables } from '../../../../src/domain/diagram/autoLayout';
+import { arrangeTables, findFreePosition, middleOf } from '../../../../src/domain/diagram/autoLayout';
 import { buildDiagram } from '../../../../src/domain/diagram/diagramBuilder';
 import { keepLayout } from '../../../../src/domain/diagram/layoutKeeper';
 import { TABLE_WIDTH, tableHeight } from '../../../../src/domain/diagram/tableSize';
@@ -34,6 +34,32 @@ describe('layout', () => {
         expect(layout.peopl).toEqual({ x: 700, y: 50 });
         expect(layout.pets).not.toEqual(layout.peopl);
         expect(Object.keys(layout).sort()).toEqual(['peopl', 'pets']);
+    });
+
+    it('puts a new table in the middle of the view, or as close to it as there is room', () => {
+        const [before, after] = [read('CREATE TABLE a (id int);'), read('CREATE TABLE a (id int); CREATE TABLE b (id int);')];
+        const height = tableHeight(buildDiagram(before).tables[0]);
+        const newPlace = (center: { x: number; y: number }) => keepLayout({ a: { x: 0, y: 0 } }, before, after, center);
+
+        expect(newPlace({ x: 3000, y: -2000 })).toEqual({ a: { x: 0, y: 0 }, b: { x: 3000 - TABLE_WIDTH / 2, y: -2000 - height / 2 } });
+        // The middle of the view is on the lower half of `a`, so just under it is closest.
+        expect(newPlace({ x: TABLE_WIDTH / 2, y: height / 2 + 10 }).b).toEqual({ x: 0, y: height + 40 });
+    });
+
+    it('puts the first tables of an empty schema in the middle of the view', () => {
+        const schema = read('CREATE TABLE a (id int PRIMARY KEY); CREATE TABLE b (a_id int REFERENCES a);');
+        const layout = keepLayout({}, read(''), schema, { x: 1000, y: 500 });
+        expect(middleOf(buildDiagram(schema).tables.map((table) => ({ table, position: layout[table.id] })))).toEqual({ x: 1000, y: 500 });
+    });
+
+    it('finds a free place among many tables quickly, and never on top of one', () => {
+        const { tables } = buildDiagram(read(Array.from({ length: 300 }, (_, i) => `CREATE TABLE t${i} (id int, a int);`).join('\n')));
+        const [center, placed] = [{ x: 0, y: 0 }, [] as { table: (typeof tables)[number]; position: { x: number; y: number } }[]];
+        const start = performance.now();
+        for (const table of tables) placed.push({ table, position: findFreePosition(table, placed, center) });
+        expect(performance.now() - start).toBeLessThan(3000);
+        const isOverlapping = placed.some((a, i) => placed.slice(i + 1).some((b) => Math.abs(a.position.x - b.position.x) < TABLE_WIDTH && Math.abs(a.position.y - b.position.y) < tableHeight(a.table)));
+        expect(isOverlapping).toBe(false);
     });
 
     it('moves the tables under one that grew down, and leaves the others alone', () => {
