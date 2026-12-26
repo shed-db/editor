@@ -4,8 +4,8 @@ import { Prec, type EditorState, type Extension } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import type { Dialect } from '../../domain/dialects';
 import { suggest, suggestOtherTypes, type KnownNames, type Suggestion, type SuggestionKind, type Suggestions } from '../../domain/suggestions/suggestions';
-import { SQL_LANGUAGES } from './codeMirrorSetup';
 import type { ReadText } from './schemaReading';
+import { SQL_LANGUAGES } from './sqlHighlighting';
 
 const SECTIONS: Partial<Record<SuggestionKind, Completion['section']>> = {
     commonType: { name: 'Most used', rank: 0 },

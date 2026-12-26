@@ -52,7 +52,7 @@ export interface Box extends Size, Position {}
 /** Where the tables stand, by table id. */
 export type TablePositions = Readonly<Record<string, Position>>;
 
-export const GROUP_COLORS = ['blue', 'purple', 'green', 'amber', 'red', 'gray'] as const;
+export const GROUP_COLORS = ['green', 'blue', 'purple', 'amber', 'red', 'gray'] as const;
 export type GroupColor = (typeof GROUP_COLORS)[number];
 
 /** Tables that belong together. A frame with the title is drawn around them. A table is in one group at most. */

@@ -72,12 +72,20 @@ import { SchemaEditor } from 'shed-editor';
 />
 ```
 
-The app needs Tailwind 4 with `@source` pointing at `shed-editor/src`, the theme colours of `shed-fe` (`--background`, `--card`, `--primary` ...), and
-`shed-editor/styles.css`. `playground/` is a complete example.
+The app needs Tailwind 4 with `@source` pointing at `shed-editor/src`, `shed-editor/styles.css`, and a theme that gives these colors, each with its
+`-foreground` where there is text on it: `background`, `card`, `primary`, `muted`, `accent`, `band` (behind the tabs), `wood` and `wood-surface` (keys and
+notes), `border`, `warning`, `destructive`. The fonts are `--font-sans`, `--font-mono` and `--font-display`. `playground/` is a complete example, with
+light and dark.
 
-`layout` holds what SQL cannot say: where the tables stand, groups and notes. Store it next to the SQL.
+`layout` holds what SQL cannot say: where the tables stand, groups and notes. Store it next to the SQL. A table stays in its group wherever it is
+moved to; only the user takes it out. One that is in no group joins the one whose frame it is dropped in.
 
-Also for an app: `SchemaDiagram` (the diagram alone, only to look at, with an image to download), `SqlScriptEditor` (the text editor alone, for other
+Undo and redo go over all of it in one order: the SQL, the diagram, and what the user said about the migration. The history is the one of the text
+editor (`components/sql/stepHistory.ts`); something new next to the text joins it as a `HistoryPart` in `components/useStepHistory.ts`. What is typed in a
+script of the migration has the history of its own editor.
+
+Also for an app: `SchemaDiagram` (the diagram alone, only to look at, with an image to download; with `isStill` it is a picture that the page scrolls
+over), `SqlText` (SQL in color, only to read), `SqlScriptEditor` (the text editor alone, for other
 scripts; it suggests the `tables` it is given), `RenameQuestions`, and the `ref` of `SchemaEditor`, with which something else, such as an AI, reads the SQL and puts other SQL in its place
 as one step the user can undo.
 

@@ -1,7 +1,6 @@
 import type { ReactFlowInstance } from '@xyflow/react';
 import { useCallback, useRef } from 'react';
-import { TABLE_WIDTH, tableHeight } from '../../domain/diagram/tableSize';
-import type { Box, DiagramTable, Position } from '../../domain/diagram/types';
+import type { Box, Position } from '../../domain/diagram/types';
 import type { DiagramNode } from './diagramNodes';
 import type { RelationLineType } from './RelationLine';
 
@@ -25,14 +24,15 @@ export function useDiagramView() {
         return flow.current.screenToFlowPosition({ x: left + width / 2, y: top + height / 2 });
     }, []);
 
-    /** Moves the view to a table, unless all of the table can be seen already. */
-    const show = useCallback((table: DiagramTable, { x, y }: Position) => {
+    /** Moves the view to a part of the diagram, unless all of it can be seen already. */
+    const show = useCallback((box: Box) => {
         if (!container.current || !flow.current) return;
         const area = container.current.getBoundingClientRect();
-        const start = flow.current.flowToScreenPosition({ x, y });
-        const end = flow.current.flowToScreenPosition({ x: x + TABLE_WIDTH, y: y + tableHeight(table) });
+        const start = flow.current.flowToScreenPosition({ x: box.x, y: box.y });
+        const end = flow.current.flowToScreenPosition({ x: box.x + box.width, y: box.y + box.height });
         if (start.x >= area.left && start.y >= area.top && end.x <= area.right && end.y <= area.bottom) return;
-        void flow.current.setCenter(x + TABLE_WIDTH / 2, y + tableHeight(table) / 2, { zoom: flow.current.getZoom(), duration: MOVE_DURATION_MS });
+        if (end.x - start.x > area.width || end.y - start.y > area.height) void flow.current.fitBounds(box, { duration: MOVE_DURATION_MS });
+        else void flow.current.setCenter(box.x + box.width / 2, box.y + box.height / 2, { zoom: flow.current.getZoom(), duration: MOVE_DURATION_MS });
     }, []);
 
     /** The part of the diagram that has something in it. */

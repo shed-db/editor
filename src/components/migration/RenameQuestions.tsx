@@ -17,10 +17,10 @@ export function RenameQuestions({ questions, onAnswer }: RenameQuestionsProps) {
     return (
         <ul className="shrink-0 divide-y divide-border border-b border-border bg-card">
             {questions.map(({ id, kind, tableName, fromName, toName, answer }) => (
-                <li key={id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2 text-xs">
+                <li key={id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-sm">
                     <p className="min-w-0 flex-1 text-foreground">
                         {kind === 'table' ? 'Table ' : `In ${tableName}, `}
-                        <code className="font-mono">{fromName}</code> is gone and <code className="font-mono">{toName}</code> is new. Was it renamed?
+                        <code className="font-mono font-semibold">{fromName}</code> is gone and <code className="font-mono font-semibold">{toName}</code> is new. Was it renamed?
                     </p>
                     <div className="flex gap-1.5">
                         {CHOICES.map((choice) => (

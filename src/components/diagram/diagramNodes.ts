@@ -1,6 +1,7 @@
 import type { Edge } from '@xyflow/react';
 import { sizeOf } from '../../domain/diagram/autoLayout';
 import { frameAround } from '../../domain/diagram/groupFrame';
+import { groupToJoin } from '../../domain/diagram/layoutEdits';
 import type { Diagram, DiagramLayout, Position, TablePositions } from '../../domain/diagram/types';
 import { GroupNode, type GroupNodeType } from './GroupNode';
 import { NoteNode, type NoteNodeType } from './NoteNode';
@@ -20,7 +21,7 @@ export function toNodes(diagram: Diagram, layout: DiagramLayout, activeTableId: 
         ...layout.groups.flatMap((group): GroupNodeType[] => {
             const id = `group ${group.id}`;
             const frame = frameOf(group.tableIds, diagram, layout.tables);
-            return frame ? [{ ...known(id, 'tableGroup'), id, type: 'tableGroup', data: { group }, selectable: false, zIndex: -1, ...frame }] : [];
+            return frame ? [{ ...known(id, 'tableGroup'), id, type: 'tableGroup', data: { group, isTarget: false }, selectable: false, zIndex: -1, ...frame }] : [];
         }),
         ...diagram.tables.map(
             (table): TableNodeType => ({
@@ -28,7 +29,7 @@ export function toNodes(diagram: Diagram, layout: DiagramLayout, activeTableId: 
                 id: table.id,
                 type: 'table',
                 position: layout.tables[table.id] ?? { x: 0, y: 0 },
-                data: { table, isActive: table.id === activeTableId },
+                data: { table, isActive: table.id === activeTableId, groupColor: layout.groups.find(({ tableIds }) => tableIds.includes(table.id))?.color },
             })
         ),
         ...layout.notes.map((note): NoteNodeType => ({ ...known(`note ${note.id}`, 'note'), id: `note ${note.id}`, type: 'note', selectable: false, position: note.position, data: { note } })),
@@ -43,14 +44,20 @@ function frameOf(tableIds: readonly string[], { tables }: Diagram, positions: Ta
     return { position: { x, y }, style: { width, height, pointerEvents: 'none' } };
 }
 
-/** The nodes while some of them are being dragged: the tables of a group go along with it, and a frame follows its tables. */
-export function whileDragging(nodes: readonly DiagramNode[], dragged: DiagramNode, diagram: Diagram, layout: DiagramLayout): DiagramNode[] {
+/**
+ * The nodes while some of them are being dragged: the tables of a group go along with it, a frame follows its tables, and one that would take
+ * in a table if it was dropped now shows it. `all` is what is dragged together.
+ */
+export function whileDragging(nodes: readonly DiagramNode[], dragged: DiagramNode, all: readonly DiagramNode[], diagram: Diagram, layout: DiagramLayout): DiagramNode[] {
     if (dragged.type === 'tableGroup') {
         const positions = positionsWithGroup(dragged, diagram, layout);
         return nodes.map((node) => (node.type === 'table' && positions[node.id] ? { ...node, position: positions[node.id] } : node));
     }
     const positions = Object.fromEntries(nodes.flatMap((node) => (node.type === 'table' ? [[node.id, node.position]] : [])));
-    return nodes.map((node) => (node.type === 'tableGroup' ? { ...node, ...frameOf(node.data.group.tableIds, diagram, positions) } : node));
+    const targets = all.flatMap(({ id, type }) => (type === 'table' ? (groupToJoin(id, { ...layout, tables: positions }, diagram)?.id ?? []) : []));
+    return nodes.map((node) =>
+        node.type === 'tableGroup' ? { ...node, ...frameOf(node.data.group.tableIds, diagram, positions), data: { ...node.data, isTarget: targets.includes(node.data.group.id) } } : node
+    );
 }
 
 /** Where the tables of a group are when its frame is where it was dragged to. */

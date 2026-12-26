@@ -25,7 +25,7 @@ export function addColumnButton(readText: ReadText): Extension {
         toDOM(view: EditorView) {
             const button = document.createElement('button');
             button.type = 'button';
-            button.textContent = '+';
+            button.textContent = '+ Column';
             button.title = 'Add a column below (Ctrl+Enter)';
             button.setAttribute('aria-label', 'Add a column below');
             button.tabIndex = -1;

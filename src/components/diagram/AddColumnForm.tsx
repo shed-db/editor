@@ -21,7 +21,7 @@ export function AddColumnForm({ tableId, addColumn }: { tableId: string } & Pick
                 type="button"
                 onClick={() => setDefinition('')}
                 style={{ height: TABLE_FOOTER_HEIGHT }}
-                className="nodrag flex w-full items-center gap-1.5 px-3 text-[11px] text-muted-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover/table:opacity-100"
+                className="nodrag flex w-full items-center gap-1.5 px-3 text-[13px] font-bold text-primary opacity-0 transition-opacity hover:underline focus-visible:opacity-100 group-hover/table:opacity-100 group-data-active/table:opacity-100"
             >
                 <Plus className="size-3.5" /> Add column
             </button>
@@ -39,7 +39,7 @@ export function AddColumnForm({ tableId, addColumn }: { tableId: string } & Pick
                 aria-label="New column: a name and a type"
                 aria-invalid={isRefused}
                 title={isRefused ? 'Write a name and a type, for example: age int' : undefined}
-                className="h-5.5 w-full rounded border border-border bg-background px-1.5 font-mono text-[11px] text-foreground outline-none focus:border-primary aria-invalid:border-destructive"
+                className="h-6 w-full border border-border bg-background px-1.5 font-mono text-xs text-foreground outline-none focus:border-primary aria-invalid:border-destructive"
             />
         </form>
     );

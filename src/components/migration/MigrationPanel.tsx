@@ -19,7 +19,7 @@ export function MigrationPanel({ direction, migration, dialectId }: MigrationPan
         <div className="flex h-full min-h-0 flex-col">
             <RenameQuestions questions={migration.questions} onAnswer={migration.answer} />
             {script.isEdited && (
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted px-3 py-2 text-xs text-foreground">
+                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted px-4 py-2.5 text-sm text-foreground">
                     <p className="min-w-0 flex-1">
                         {script.isOutdated ? 'The schema changed after this script was written, so it may miss something.' : 'This is your own version of the script. Shed will not change it.'}
                     </p>
@@ -36,7 +36,7 @@ export function MigrationPanel({ direction, migration, dialectId }: MigrationPan
                     wrapsLines
                 />
             </div>
-            <div className="flex h-7 shrink-0 items-center border-t border-border bg-card px-3 text-[11px] text-muted-foreground">
+            <div className="flex h-8.5 shrink-0 items-center border-t border-border bg-card px-4 text-[13px] font-semibold text-muted-foreground">
                 {script.isEdited ? 'Your own version' : describeDraft(script.draftSteps)}
             </div>
         </div>

@@ -1,16 +1,57 @@
 /*
- * What the editor needs next to the utility classes of the app it is in. Colours come from the theme of the app
- * (--background, --foreground, --card, --muted, --border, --primary, --destructive), so it follows light and dark.
+ * What the editor needs next to the utility classes of the app it is in. Colors come from the theme of the app (--background,
+ * --foreground, --card, --muted, --border, --primary, --accent, --band, --wood, --destructive, --warning, each with its -foreground), so
+ * it follows light and dark. So do the fonts: --font-sans, --font-display and --font-mono.
  */
 @import '@xyflow/react/dist/style.css';
 
 .shed-editor {
-    --sql-keyword: color-mix(in oklab, #7c3aed 80%, var(--foreground));
-    --sql-type: color-mix(in oklab, #0284c7 85%, var(--foreground));
-    --sql-string: color-mix(in oklab, #059669 85%, var(--foreground));
-    --sql-number: color-mix(in oklab, #d97706 85%, var(--foreground));
-    --sql-comment: var(--muted-foreground);
-    --note-warning: #d97706;
+    --sql-keyword: #17634a;
+    --sql-type: #8a5433;
+    --sql-string: #2f6792;
+    --sql-number: #2f6792;
+    --sql-comment: #5a776b;
+    --sql-gutter: #587467;
+    --relation: #6fa48e;
+    --group-green: #4f9b7c;
+    --group-blue: #3d7ea6;
+    --group-purple: #7b62b3;
+    --group-amber: #b0762a;
+    --group-red: #b8524a;
+    --group-gray: #6b7f77;
+}
+
+.dark .shed-editor {
+    --sql-keyword: #b9f0d5;
+    --sql-type: #e3ae82;
+    --sql-string: #9cc7ee;
+    --sql-number: #9cc7ee;
+    --sql-comment: #9a9a9a;
+    --sql-gutter: #858585;
+    --relation: #5b8f7b;
+    --group-green: #81c9a9;
+    --group-blue: #86b8dd;
+    --group-purple: #b6a3e3;
+    --group-amber: #e3ae82;
+    --group-red: #f29a8e;
+    --group-gray: #a0a0a0;
+}
+
+.shed-editor .sql-keyword {
+    color: var(--sql-keyword);
+    font-weight: 700;
+}
+.shed-editor .sql-type {
+    color: var(--sql-type);
+}
+.shed-editor .sql-string {
+    color: var(--sql-string);
+}
+.shed-editor .sql-number {
+    color: var(--sql-number);
+}
+.shed-editor .sql-comment {
+    color: var(--sql-comment);
 }
 
 .shed-editor .react-flow {
@@ -21,8 +62,46 @@
     --xy-controls-button-color: var(--foreground);
     --xy-controls-button-color-hover: var(--foreground);
     --xy-controls-button-border-color: var(--border);
+    --xy-controls-box-shadow: none;
     --xy-attribution-background-color: transparent;
     --xy-connectionline-stroke: var(--primary);
+}
+
+/* The box that is drawn to select tables. The one React Flow leaves around them after it would lie over the tables and take their clicks. */
+.shed-editor .react-flow__selection {
+    border: 1.5px dashed var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+.shed-editor .react-flow__nodesselection {
+    display: none;
+}
+
+/* While tables are chosen for a group, only they can be clicked. */
+.shed-editor .is-choosing :is(.react-flow__node-tableGroup, .react-flow__node-note) * {
+    pointer-events: none;
+}
+
+.shed-editor .react-flow__controls {
+    border: 1px solid var(--border);
+}
+
+/* Undo and redo: to the right of the buttons that zoom, on the same line as the last of them. */
+.shed-editor .beside-zoom {
+    left: 38px;
+}
+.shed-editor .beside-zoom button {
+    border-bottom: none;
+}
+.shed-editor .beside-zoom button + button {
+    border-left: 1px solid var(--border);
+}
+.shed-editor .beside-zoom button:disabled svg {
+    opacity: 0.4;
+}
+.shed-editor .beside-zoom svg {
+    max-width: 15px;
+    max-height: 15px;
+    fill: none;
 }
 
 .shed-editor .react-flow__attribution a {

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { arrangeTables, findFreePosition, middleOf, sizeOf } from '../../../../src/domain/diagram/autoLayout';
 import { buildDiagram } from '../../../../src/domain/diagram/diagramBuilder';
+import { frameAround } from '../../../../src/domain/diagram/groupFrame';
+import { boxesOf } from '../../../../src/domain/diagram/groupPlacement';
 import { keepLayout } from '../../../../src/domain/diagram/layoutKeeper';
-import { addGroup, addNote, moveTables, removeGroup } from '../../../../src/domain/diagram/layoutEdits';
+import { addGroup, addNote, moveTables, removeGroup, setTablesOfGroup } from '../../../../src/domain/diagram/layoutEdits';
 import { TABLE_WIDTH, tableHeight } from '../../../../src/domain/diagram/tableSize';
 import { EMPTY_LAYOUT, type Box, type TablePositions } from '../../../../src/domain/diagram/types';
 import { getDialect } from '../../../../src/domain/dialects';
@@ -76,19 +78,53 @@ describe('layout', () => {
 describe('groups and notes', () => {
     const SHOP = read('CREATE TABLE a (id int); CREATE TABLE b (id int); CREATE TABLE c (id int);');
     const diagram = buildDiagram(SHOP);
-    const layout = addGroup(['a', 'b'])(at({ a: { x: 0, y: 0 }, b: { x: 0, y: 200 }, c: { x: 900, y: 0 } }));
+    const layout = addGroup(['a', 'b'], diagram)(at({ a: { x: 0, y: 0 }, b: { x: 0, y: 200 }, c: { x: 900, y: 0 } }));
     const tablesOf = ({ groups }: typeof layout) => groups.map(({ tableIds }) => tableIds);
+    /** The frame of the first group, and whether a table stands in it. */
+    const isInFrame = ({ groups, tables }: typeof layout, id: string) => {
+        const boxes = (ids: readonly string[]) => boxesOf(diagram.tables.filter((table) => ids.includes(table.id)), tables);
+        const [frame, [box]] = [frameAround(boxes(groups[0].tableIds)), boxes([id])];
+        return box.x < frame.x + frame.width && frame.x < box.x + box.width && box.y < frame.y + frame.height && frame.y < box.y + box.height;
+    };
 
-    it('puts a table in the group whose frame it is dropped in, and takes it out when it leaves', () => {
-        const joined = moveTables({ c: { x: 10, y: 90 } }, diagram)(layout);
-        expect(tablesOf(joined)).toEqual([['a', 'b', 'c']]);
-        expect(tablesOf(moveTables({ c: { x: 900, y: 0 } }, diagram)(joined))).toEqual([['a', 'b']]);
+    it('keeps a table in its group wherever it is moved to', () => {
+        const apart = moveTables({ b: { x: 700, y: 900 } }, diagram)(layout);
+        expect(tablesOf(apart)).toEqual([['a', 'b']]);
+        expect(apart.tables.b).toEqual({ x: 700, y: 900 });
+        expect(tablesOf(moveTables({ a: { x: 5000, y: 0 }, b: { x: 5000, y: 200 } }, diagram)(layout))).toEqual([['a', 'b']]);
     });
 
-    it('keeps a group together when all of it moves, and forgets one that is empty', () => {
-        expect(tablesOf(moveTables({ a: { x: 5000, y: 0 }, b: { x: 5000, y: 200 } }, diagram)(layout))).toEqual([['a', 'b']]);
-        expect(tablesOf(addGroup(['a', 'b', 'c'])(layout))).toEqual([['a', 'b', 'c']]);
+    it('puts a table that is in no group in the one whose frame it is dropped in', () => {
+        expect(tablesOf(moveTables({ c: { x: 10, y: 90 } }, diagram)(layout))).toEqual([['a', 'b', 'c']]);
+        expect(tablesOf(moveTables({ c: { x: 900, y: 90 } }, diagram)(layout))).toEqual([['a', 'b']]);
+        const two = addGroup(['c'], diagram)(layout);
+        expect(tablesOf(moveTables({ c: { x: 10, y: 90 } }, diagram)(two))).toEqual([['a', 'b'], ['c']]);
+    });
+
+    it('takes tables in and lets them go when the user says so', () => {
+        expect(tablesOf(setTablesOfGroup('1', ['a', 'c'], diagram)(layout))).toEqual([['a', 'c']]);
+        const two = addGroup(['c'], diagram)(layout);
+        expect(tablesOf(setTablesOfGroup('1', ['a', 'b', 'c'], diagram)(two))).toEqual([['a', 'b', 'c']]);
+        expect(tablesOf(addGroup(['a', 'b', 'c'], diagram)(layout))).toEqual([['a', 'b', 'c']]);
         expect(tablesOf(removeGroup('1')(layout))).toEqual([]);
+    });
+
+    it('leaves the tables of a new group where they are when nothing else stands between them', () => {
+        expect(layout.tables).toEqual({ a: { x: 0, y: 0 }, b: { x: 0, y: 200 }, c: { x: 900, y: 0 } });
+    });
+
+    it('moves the tables of a new group together when another one stands between them', () => {
+        const row = at({ a: { x: 0, y: 0 }, c: { x: 400, y: 0 }, b: { x: 800, y: 0 } });
+        const grouped = addGroup(['a', 'b'], diagram)(row);
+        expect(grouped.tables.c).toEqual({ x: 400, y: 0 });
+        expect(isInFrame(grouped, 'c')).toBe(false);
+    });
+
+    it('moves a table that leaves its group out of the frame, and leaves the others where they are', () => {
+        const row = addGroup(['a', 'b', 'c'], diagram)(at({ a: { x: 0, y: 0 }, c: { x: 400, y: 0 }, b: { x: 800, y: 0 } }));
+        const without = setTablesOfGroup('1', ['a', 'b'], diagram)(row);
+        expect([without.tables.a, without.tables.b]).toEqual([{ x: 0, y: 0 }, { x: 800, y: 0 }]);
+        expect(isInFrame(without, 'c')).toBe(false);
     });
 
     it('follows a table that gets another name, and lets one go that is removed', () => {

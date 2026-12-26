@@ -2,41 +2,71 @@
 @import '../src/styles/editor.css';
 @source '../src';
 
-/* The theme of shed-fe (src/index.css), so the editor looks here as it will there. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The theme of shed-fe (src/index.css), so the editor looks here as it does there. Only the fonts are those of the computer. */
 @theme {
     --color-background: var(--background);
     --color-foreground: var(--foreground);
     --color-primary: var(--primary);
     --color-primary-foreground: var(--primary-foreground);
+    --color-accent: var(--accent);
+    --color-accent-foreground: var(--accent-foreground);
     --color-muted: var(--muted);
     --color-muted-foreground: var(--muted-foreground);
     --color-card: var(--card);
     --color-card-foreground: var(--card-foreground);
     --color-border: var(--border);
+    --color-band: var(--band);
+    --color-band-foreground: var(--band-foreground);
+    --color-wood: var(--wood);
+    --color-wood-surface: var(--wood-surface);
+    --color-wood-foreground: var(--wood-foreground);
     --color-destructive: var(--destructive);
+    --color-warning: var(--warning);
+    --font-display: system-ui, sans-serif;
 }
 
 @layer base {
     :root {
-        --background: #ffffff;
-        --foreground: #020817;
-        --primary: #10b981;
+        --background: #f8fcfa;
+        --foreground: #10322a;
+        --primary: #17634a;
         --primary-foreground: #ffffff;
-        --muted: #f1f5f9;
-        --muted-foreground: #64748b;
+        --accent: #b9f0d5;
+        --accent-foreground: #10322a;
+        --muted: #e8f5ee;
+        --muted-foreground: #436156;
         --card: #ffffff;
-        --card-foreground: #020817;
-        --border: #e2e8f0;
-        --destructive: #ef4444;
+        --card-foreground: #10322a;
+        --border: #c9dfd4;
+        --band: #b9f0d5;
+        --band-foreground: #10322a;
+        --wood: #8a5433;
+        --wood-surface: #f3e3d6;
+        --wood-foreground: #4b2c18;
+        --destructive: #b3312a;
+        --warning: #8f5200;
     }
     .dark {
-        --background: #121a2a;
-        --foreground: #f8fafc;
-        --muted: #1c2538;
-        --muted-foreground: #a3b1c6;
-        --card: #192234;
-        --card-foreground: #f8fafc;
-        --border: #2c384f;
+        --background: #131313;
+        --foreground: #ededed;
+        --primary: #b9f0d5;
+        --primary-foreground: #10241c;
+        --accent: #24493c;
+        --accent-foreground: #e7f5ee;
+        --muted: #282828;
+        --muted-foreground: #ababab;
+        --card: #1b1b1b;
+        --card-foreground: #ededed;
+        --border: #363636;
+        --band: #17322a;
+        --band-foreground: #e7f5ee;
+        --wood: #e3ae82;
+        --wood-surface: #2b2018;
+        --wood-foreground: #f3d9c3;
+        --destructive: #f29a8e;
+        --warning: #f0b860;
         color-scheme: dark;
     }
 }

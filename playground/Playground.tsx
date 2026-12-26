@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { listDialects, SchemaEditor, type DialectId, type SchemaEditorChange } from '../src';
 import { createSampleProject, loadProject, saveProject, type Project } from './services/projectStorage';
 
-const BUTTON = 'h-7 rounded-md border border-border px-2.5 text-xs font-medium hover:bg-muted disabled:opacity-50 disabled:hover:bg-transparent';
+const BUTTON = 'h-9 border border-foreground/40 px-3 text-sm font-bold hover:bg-foreground/10 disabled:opacity-50';
 
 /** A page to use the editor on its own. It does what an app around the editor does: it loads, saves, and keeps the migrations. */
 export function Playground() {
@@ -40,13 +40,13 @@ export function Playground() {
     const canSave = change !== undefined && change.migration.isReady && change.migration.upSql !== '';
     return (
         <div className="flex h-screen flex-col bg-background text-foreground">
-            <header className="flex h-11 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
-                <h1 className="mr-2 text-sm font-semibold">Shed editor</h1>
+            <header className="flex h-14 shrink-0 items-center gap-2 bg-band px-4 text-band-foreground">
+                <h1 className="mr-2 font-display text-xl font-black">Shed editor</h1>
                 <select
                     aria-label="Database"
                     value={dialect}
                     onChange={(event) => open(event.target.value as DialectId, loadProject(event.target.value as DialectId))}
-                    className="h-7 rounded-md border border-border bg-card px-2 text-xs"
+                    className="h-9 border border-border bg-card px-2 text-sm font-semibold"
                 >
                     {listDialects().map(({ id, label }) => (
                         <option key={id} value={id}>
@@ -60,7 +60,7 @@ export function Playground() {
                 <button type="button" className={BUTTON} onClick={() => document.documentElement.classList.toggle('dark')}>
                     Light or dark
                 </button>
-                <span className="ml-auto text-xs text-muted-foreground">Saved migrations: {project.migrations.length}</span>
+                <span className="ml-auto text-sm">Saved migrations: {project.migrations.length}</span>
                 <button type="button" className={BUTTON} disabled={!canSave} onClick={() => change && saveMigration(change)}>
                     Save migration
                 </button>

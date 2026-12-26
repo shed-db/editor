@@ -2,9 +2,9 @@ import { findRenamedTables } from '../comparison/renames';
 import type { Schema } from '../schema/types';
 import { arrangeTables, findFreePosition, middleOf, ROW_GAP, sizeOf } from './autoLayout';
 import { buildDiagram } from './diagramBuilder';
-import { frameAround } from './groupFrame';
+import { placedBoxes } from './groupPlacement';
 import { TABLE_WIDTH, tableHeight } from './tableSize';
-import type { Box, Diagram, DiagramGroup, DiagramLayout, DiagramTable, Position, TablePositions } from './types';
+import type { Diagram, DiagramGroup, DiagramLayout, DiagramTable, Position, TablePositions } from './types';
 
 /**
  * The layout for a schema that was just read. A table stays where it was, also when the user is typing a new name for it;
@@ -35,13 +35,6 @@ export function keepLayout(layout: DiagramLayout, before: Schema | undefined, sc
         if (tableHeight(table) > (heights.get(table.id) ?? Infinity)) makeRoomUnder(table, diagram.tables, kept);
     }
     return { ...layout, groups, tables: kept };
-}
-
-/** The tables that have a place, and the frames of the groups they are in. */
-function placedBoxes({ tables }: Diagram, positions: TablePositions, groups: readonly DiagramGroup[]): Box[] {
-    const boxesOf = (some: readonly DiagramTable[]) => some.flatMap((table) => (positions[table.id] ? [{ ...positions[table.id], ...sizeOf(table) }] : []));
-    const frames = groups.map(({ tableIds }) => boxesOf(tables.filter(({ id }) => tableIds.includes(id)))).filter((boxes) => boxes.length > 0);
-    return [...boxesOf(tables), ...frames.map(frameAround)];
 }
 
 function arrangeAround(center: Position | undefined, diagram: Diagram, groups: readonly DiagramGroup[]): TablePositions {

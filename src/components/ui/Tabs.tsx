@@ -1,4 +1,5 @@
 import { classNames } from '../../utils/classNames';
+import { CUT_TOP_RIGHT } from './cutCorners';
 
 export interface Tab<Id extends string> {
     id: Id;
@@ -15,7 +16,7 @@ interface TabsProps<Id extends string> {
 
 export function Tabs<Id extends string>({ tabs, active, onChange }: TabsProps<Id>) {
     return (
-        <div role="tablist" className="flex shrink-0 gap-1 border-b border-border bg-card px-2 py-1.5">
+        <div role="tablist" className="flex h-11 shrink-0 bg-band pl-3 text-band-foreground">
             {tabs.map(({ id, label, attention }) => (
                 <button
                     key={id}
@@ -25,12 +26,12 @@ export function Tabs<Id extends string>({ tabs, active, onChange }: TabsProps<Id
                     title={attention}
                     onClick={() => onChange(id)}
                     className={classNames(
-                        'flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-primary',
-                        id === active ? 'bg-primary/10 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                        'flex items-center gap-2 whitespace-nowrap px-4 text-[15px] focus-visible:-outline-offset-4 focus-visible:outline-2 focus-visible:outline-primary',
+                        id === active ? `bg-card pr-6 font-bold text-card-foreground ${CUT_TOP_RIGHT}` : 'font-semibold hover:bg-foreground/5'
                     )}
                 >
                     {label}
-                    {attention && <span aria-label={attention} className="size-1.5 rounded-full bg-(--note-warning)" />}
+                    {attention && <span aria-label={attention} className="size-2 rotate-45 bg-warning" />}
                 </button>
             ))}
         </div>

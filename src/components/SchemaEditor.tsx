@@ -6,9 +6,10 @@ import type { SchemaEdit } from '../domain/editing/schemaEdit';
 import { readSchema } from '../domain/reading/schemaReader';
 import type { TextRange } from '../domain/schema/types';
 import type { Rename } from '../domain/comparison/renames';
-import { useMigrationDraft, type SavedMigration } from '../hooks/useMigrationDraft';
+import { useMigrationDraft, type Direction, type SavedMigration } from '../hooks/useMigrationDraft';
 import { useSchemaDocument, type SchemaDocument } from '../hooks/useSchemaDocument';
 import { DiagramPanel, type DiagramPanelHandle } from './diagram/DiagramPanel';
+import { HistoryButtons } from './diagram/HistoryButtons';
 import { MigrationPanel } from './migration/MigrationPanel';
 import { addColumnButton } from './sql/addColumnButton';
 import { createTextReader } from './sql/schemaReading';
@@ -17,6 +18,8 @@ import { SqlTextEditor, type SqlTextEditorHandle } from './sql/SqlTextEditor';
 import { suggestionList } from './sql/suggestionList';
 import { SplitPane } from './ui/SplitPane';
 import { Tabs, type Tab } from './ui/Tabs';
+import { useStepHistory } from './useStepHistory';
+import { useUndoKeys } from './useUndoKeys';
 
 export interface SchemaEditorChange {
     /** What to save. */
@@ -60,14 +63,16 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
     const diagram = useRef<DiagramPanelHandle>(null);
     const getViewCenter = useCallback(() => diagram.current?.getViewCenter(), []);
     const document = useSchemaDocument(dialect, initialDocument, getViewCenter);
-    const migration = useMigrationDraft(dialect, baselineSql, document.schema, savedMigration);
     const [tab, setTab] = useState<TabId>('schema');
     const [cursor, setCursor] = useState(0);
     const sqlEditor = useRef<SqlTextEditorHandle>(null);
+    const showMigration = useCallback((direction?: Direction) => setTab((shown) => direction ?? (shown === 'schema' ? 'up' : shown)), []);
+    const history = useStepHistory(document, useMigrationDraft(dialect, baselineSql, document.schema, savedMigration), sqlEditor, showMigration);
+    const { migration, changeLayout, renamesPart } = history;
     const helpers = useMemo(() => {
         const readText = createTextReader(dialect);
-        return [suggestionList(dialect, readText), addColumnButton(readText)];
-    }, [dialect]);
+        return [history.extension, suggestionList(dialect, readText), addColumnButton(readText)];
+    }, [dialect, history.extension]);
 
     const { schemaSql, layout, schema, isUnfinished, isRead } = document;
     const { renames } = migration;
@@ -106,13 +111,18 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
         () => ({
             getDocument: () => ({ schemaSql: latestSql.current, layout }),
             replaceSql: (sql, known) => {
+                showSchemaSql().replace(sql, renamesPart);
                 acceptRenames(known);
-                showSchemaSql().replace(sql);
             },
         }),
-        [acceptRenames, layout, showSchemaSql]
+        [acceptRenames, layout, renamesPart, showSchemaSql]
     );
     const addColumnTo = useCallback((tableId: string, definition: string) => change((sql, current) => addColumn(sql, current, tableId, definition, dialect)), [change, dialect]);
+
+    const root = useRef<HTMLDivElement>(null);
+    const undo = () => sqlEditor.current!.undo() && setTab('schema');
+    const redo = () => sqlEditor.current!.redo() && setTab('schema');
+    useUndoKeys(root, undo, redo);
 
     const openQuestions = migration.questions.filter((question) => !question.answer).length;
     const attentionFor = (hasTodo: boolean) => (openQuestions > 0 ? 'Asks about a rename' : hasTodo ? 'Has a part left for you' : undefined);
@@ -123,9 +133,9 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
     ];
 
     return (
-        <div className="shed-editor h-full min-h-0 bg-background text-foreground">
+        <div ref={root} className="shed-editor h-full min-h-0 bg-background text-foreground">
             <SplitPane
-                left={
+                first={
                     <div className="flex h-full min-h-0 flex-col">
                         <Tabs tabs={tabs} active={tab} onChange={(id) => setTab(id)} />
                         {/* Stays there behind the other tabs, so its undo history does too. */}
@@ -151,7 +161,7 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
                         )}
                     </div>
                 }
-                right={
+                second={
                     <DiagramPanel
                         ref={diagram}
                         schema={schema}
@@ -160,8 +170,9 @@ export function SchemaEditor({ ref, dialect: dialectId, name, initialDocument, b
                         activeTableId={activeTableId}
                         reveal={reveal}
                         addColumn={addColumnTo}
-                        changeLayout={document.changeLayout}
-                        onArrange={document.arrange}
+                        changeLayout={changeLayout}
+                        completeLayout={document.changeLayout}
+                        history={<HistoryButtons {...history.stepsLeft} onUndo={undo} onRedo={redo} />}
                         onAddTable={() => change((sql, current) => addTable(sql, current, dialect))}
                         onAddForeignKey={(foreignKey) => change((sql, current) => addForeignKey(sql, current, foreignKey, dialect))}
                     />

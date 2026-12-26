@@ -1,5 +1,5 @@
 import { lintGutter, setDiagnostics } from '@codemirror/lint';
-import { EditorState, type Extension } from '@codemirror/state';
+import { EditorState, type Extension, type StateCommand } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { useEffect, useImperativeHandle, useRef, type Ref } from 'react';
@@ -8,12 +8,18 @@ import type { SchemaEdit } from '../../domain/editing/schemaEdit';
 import type { Problem, TextRange } from '../../domain/schema/types';
 import { sqlAppearance, sqlIndent, sqlLanguage } from './codeMirrorSetup';
 import { applyEdit } from './schemaReading';
+import { redoStep, stepOf, undoStep, type HistoryPart } from './stepHistory';
 
 export interface SqlTextEditorHandle {
     /** Changes the text as one step that can be undone, and selects what was added. */
     apply(edit: SchemaEdit): void;
-    /** Puts another text in its place, as one step that can be undone. */
-    replace(text: string): void;
+    /** Puts another text in its place, as one step that can be undone. `parts` are what is about to change along with it. */
+    replace(text: string, ...parts: readonly HistoryPart[]): void;
+    /** Says that these are about to change, as one step. Only for an editor with a `stepHistory` among its helpers, and so are the next two. */
+    noteStep(...parts: readonly HistoryPart[]): void;
+    /** True when the step was about the text. */
+    undo(): boolean;
+    redo(): boolean;
     /** Selects a part of the text and scrolls to it, without taking the focus. */
     reveal(range: TextRange): void;
 }
@@ -30,6 +36,13 @@ interface SqlTextEditorProps {
     wrapsLines?: boolean;
     /** What helps the user write. It has to stay the same value: another one makes the editor anew. */
     helpers?: Extension;
+}
+
+/** True when it changed the text. */
+function takeStep(editor: EditorView, step: StateCommand): boolean {
+    const { doc } = editor.state;
+    step(editor);
+    return editor.state.doc !== doc;
 }
 
 const NO_PROBLEMS: readonly Problem[] = [];
@@ -84,10 +97,13 @@ export function SqlTextEditor({ ref, label, dialectId, value, onChange, onCursor
 
     useImperativeHandle(ref, () => ({
         apply: (edit) => applyEdit(view.current!, edit),
-        replace: (text) => {
+        replace: (text, ...parts) => {
             const editor = view.current!;
-            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, userEvent: 'input' });
+            editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text }, userEvent: 'input', ...stepOf(...parts) });
         },
+        noteStep: (...parts) => view.current!.dispatch(stepOf(...parts)),
+        undo: () => takeStep(view.current!, undoStep),
+        redo: () => takeStep(view.current!, redoStep),
         reveal: ({ start, end }) => {
             const editor = view.current!;
             const length = editor.state.doc.length;
